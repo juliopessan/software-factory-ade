@@ -2430,6 +2430,9 @@ code {
   --color-mascot-visor: #241813;
   --color-mascot-eye: #ffe3c4;
   --color-mascot-smoke: #f6c08f;
+  --color-mascot-body-hot: #d9532f;
+  --color-mascot-shade-hot: #b53d1f;
+  --color-mascot-sweat: #8ec5e8;
 }
 
 /* Mascot gestures run once; without data-gesture nothing animates. */
@@ -2456,6 +2459,76 @@ code {
 
   [data-gesture="puff"] .mascot-puff {
     animation: mascot-puff 1s ease-out calc(var(--n) * 160ms);
+  }
+
+  [data-gesture="tap"] .mascot-foot {
+    animation: mascot-tap 0.3s steps(1, end) 3;
+  }
+
+  [data-gesture="shiver"] .mascot-body {
+    animation: mascot-shiver 0.12s linear 4;
+  }
+
+  [data-gesture="fume"] .mascot-body {
+    animation: mascot-fume 0.2s linear 3;
+  }
+
+  /* Its own keyframes, so switching from puff restarts the smoke. */
+  [data-gesture="fume"] .mascot-puff {
+    animation: mascot-fume-smoke 0.6s ease-out calc(var(--n) * 100ms);
+  }
+
+  [data-gesture="snooze"] .mascot-zz {
+    animation: mascot-snooze 1.6s ease-out;
+  }
+}
+
+@keyframes mascot-tap {
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes mascot-shiver {
+  25% {
+    transform: translateX(-0.5px);
+  }
+  75% {
+    transform: translateX(0.5px);
+  }
+}
+
+@keyframes mascot-fume {
+  25% {
+    transform: translateX(-1px);
+  }
+  75% {
+    transform: translateX(1px);
+  }
+}
+
+@keyframes mascot-fume-smoke {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--n) * 2px - 2px), -5px);
+  }
+}
+
+@keyframes mascot-snooze {
+  70% {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  71% {
+    opacity: 0;
+    transform: none;
   }
 }
 
