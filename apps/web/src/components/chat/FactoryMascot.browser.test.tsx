@@ -36,6 +36,7 @@ async function finishGesture(svg: SVGSVGElement) {
 
 const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 const advanceIdle = () => advance(LONGEST_IDLE_MS);
+const fakeNow = () => vi.getMockedSystemTime()!.getTime();
 const dispatch = (target: EventTarget, event: Event) => act(() => void target.dispatchEvent(event));
 
 describe("FactoryMascot", () => {
@@ -132,7 +133,37 @@ describe("FactoryMascot", () => {
     expect(svg.dataset.mood).toBe("calm");
   });
 
-  it("grows impatient, falls asleep and wakes on any interaction", async () => {
+  it("blinks at most every six seconds while calm, whatever the gesture", async () => {
+    using _random = vi.spyOn(Math, "random").mockReturnValue(0.999_999);
+    using _timers = fakeTimers();
+    // No router: the mascot has no links or navigation hooks.
+    await using screen = await render(composer(), { router: false });
+    const svg = mascot(screen);
+    const eyes = svg.querySelector(".mascot-eyes")!;
+    await finishGesture(svg);
+
+    const gestures = new Set<string | undefined>();
+    let previousStart = fakeNow();
+    // Twelve gestures reach each of look, wave and puff.
+    for (let count = 0; count < 12; count += 1) {
+      await dispatch(document.body, new PointerEvent("pointermove", { bubbles: true }));
+      // Up to six seconds after the previous start, not after the previous end.
+      await advance(previousStart + LONGEST_IDLE_MS - fakeNow());
+      expect(svg.dataset.mood).toBe("calm");
+      expect(getComputedStyle(eyes).animationName).toMatch(/^mascot-(blink|look)$/);
+      previousStart = fakeNow();
+      gestures.add(svg.dataset.gesture);
+      await finishGesture(svg);
+    }
+    expect(gestures).toEqual(new Set(["blink", "look", "wave", "puff"]));
+  });
+
+  it.each([
+    ["pointerdown", () => new PointerEvent("pointerdown", { bubbles: true })],
+    ["keydown", () => new KeyboardEvent("keydown", { bubbles: true })],
+    ["wheel", () => new WheelEvent("wheel", { bubbles: true })],
+    ["pointermove", () => new PointerEvent("pointermove", { bubbles: true })],
+  ])("grows impatient, falls asleep and wakes on %s", async (_type, interaction) => {
     using _timers = fakeTimers();
     // No router: the mascot has no links or navigation hooks.
     await using screen = await render(composer(), { router: false });
@@ -142,7 +173,7 @@ describe("FactoryMascot", () => {
     expect(svg.dataset.mood).toBe("impatient");
     await advance(75_000);
     expect(svg.dataset.mood).toBe("asleep");
-    await dispatch(document.body, new PointerEvent("pointerdown", { bubbles: true }));
+    await dispatch(document.body, interaction());
     expect(svg.dataset.mood).toBe("calm");
   });
 

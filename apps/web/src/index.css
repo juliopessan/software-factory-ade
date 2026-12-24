@@ -2445,6 +2445,11 @@ code {
     animation: mascot-blink 0.32s 2;
   }
 
+  [data-mood="calm"][data-gesture="wave"] .mascot-eyes,
+  [data-mood="calm"][data-gesture="puff"] .mascot-eyes {
+    animation: mascot-blink 0.32s 1;
+  }
+
   [data-gesture="look"] .mascot-eyes {
     animation: mascot-look 1.8s cubic-bezier(0.3, 0, 0.2, 1);
   }
@@ -2546,6 +2551,12 @@ code {
 }
 
 @keyframes mascot-look {
+  5% {
+    transform: scaleY(0.1);
+  }
+  10% {
+    transform: none;
+  }
   20%,
   40% {
     transform: translateX(-1px);
