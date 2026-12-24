@@ -387,6 +387,7 @@ import {
   ProjectCloneStartResult,
   ProjectCloneSubscribeInput,
 } from "./projectClone.ts";
+import { FactoryBoard, FactoryBoardError, FactoryBoardSubscribeInput } from "./factory.ts";
 import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -614,6 +615,7 @@ export const WS_METHODS = {
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
+  subscribeFactoryBoard: "subscribeFactoryBoard",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
 } as const;
 
@@ -1995,6 +1997,13 @@ const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   stream: true,
 });
 
+const WsSubscribeFactoryBoardRpc = Rpc.make(WS_METHODS.subscribeFactoryBoard, {
+  payload: FactoryBoardSubscribeInput,
+  success: FactoryBoard,
+  error: Schema.Union([FactoryBoardError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetrySnapshot,
@@ -2198,6 +2207,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
+  WsSubscribeFactoryBoardRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

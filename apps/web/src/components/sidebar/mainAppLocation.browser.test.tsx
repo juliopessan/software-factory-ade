@@ -69,9 +69,12 @@ describe("main app return location", () => {
     const closingUsage = await returnLocation("/usage", "Close modal");
     const sidebarBack = await returnLocation("/pull-requests", "Back to app");
 
-    expect({ closingUsage, sidebarBack }).toEqual({
+    const factoryBack = await returnLocation("/factory", "Back to app");
+
+    expect({ closingUsage, sidebarBack, factoryBack }).toEqual({
       closingUsage: THREAD_PATH,
       sidebarBack: THREAD_PATH,
+      factoryBack: THREAD_PATH,
     });
   });
 });

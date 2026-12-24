@@ -328,7 +328,7 @@ export const getWorkspaceFocusRequestVersion = () => focusRequestVersion;
 
 /**
  * Starts workspace focus for the app: F6 area moves, focus requests, focus-loss recovery,
- * focus into a panel the user opens, and focus into the Pull Requests page on entry.
+ * focus into a panel the user opens, and focus into the Pull Requests and Factory pages on entry.
  */
 export function startWorkspaceFocus(router: AnyRouter): () => void {
   const active = createWorkspaceFocusController(document);
@@ -346,6 +346,8 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
   const stopRoute = router.subscribe("onResolved", ({ fromLocation, toLocation }) => {
     if (toLocation.pathname === "/pull-requests" && fromLocation?.pathname !== "/pull-requests")
       requestWorkspaceFocus({ area: "pull-requests" });
+    if (toLocation.pathname === "/factory" && fromLocation?.pathname !== "/factory")
+      requestWorkspaceFocus({ area: "factory" });
   });
   return () => {
     stopPanels();
