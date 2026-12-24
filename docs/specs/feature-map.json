@@ -1,0 +1,137 @@
+{
+  "product": "pedidos-demo",
+  "note": "Mapa do que o agente executa de verdade. via=http sobe o servidor e bate na rota. via=browser abre a tela no Chromium, preenche o formulario e le o que apareceu.",
+  "features": [
+    {
+      "id": "lista-sem-filtro",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos",
+      "reach": "GET /pedidos sem query",
+      "expect": {"status": 200, "ids": [1, 2, 3, 4]}
+    },
+    {
+      "id": "dia-inteiro",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?inicio=2026-12-01&fim=2026-12-01",
+      "reach": "intervalo so com o dia, inicio inclusive e fim no fim do dia",
+      "expect": {"status": 200, "ids": [2, 3]}
+    },
+    {
+      "id": "hora-sem-segundos",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?inicio=2026-12-01T14:00&fim=2026-12-01T18:00",
+      "reach": "intervalo com hora e minuto",
+      "expect": {"status": 200, "ids": [2]}
+    },
+    {
+      "id": "cliente-por-parte-do-nome",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?cliente=an",
+      "reach": "parte do nome, sem diferenciar maiusculas",
+      "expect": {"status": 200, "ids": [1]}
+    },
+    {
+      "id": "cliente-com-periodo",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?cliente=bruno&inicio=2026-12-01&fim=2026-12-01",
+      "reach": "cliente e periodo aplicados juntos",
+      "expect": {"status": 200, "ids": [2]}
+    },
+    {
+      "id": "cliente-so-espacos",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?cliente=%20%20",
+      "reach": "cliente so com espacos nao filtra",
+      "expect": {"status": 200, "ids": [1, 2, 3, 4]}
+    },
+    {
+      "id": "cliente-sem-correspondencia",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?cliente=zeca",
+      "reach": "nenhum cliente com esse nome",
+      "expect": {"status": 200, "ids": []}
+    },
+    {
+      "id": "fim-anterior-ao-inicio",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?inicio=2026-12-02&fim=2026-12-01",
+      "reach": "criterio da Joana: fim antes do inicio",
+      "expect": {"status": 400, "erro": "fim anterior ao inicio"}
+    },
+    {
+      "id": "formato-invalido",
+      "via": "http",
+      "method": "GET",
+      "path": "/pedidos?inicio=abc",
+      "reach": "data que nao e dia nem data-hora",
+      "expect": {"status": 400}
+    },
+    {
+      "id": "rota-desconhecida",
+      "via": "http",
+      "method": "GET",
+      "path": "/outra",
+      "reach": "caminho que o servidor nao publica",
+      "expect": {"status": 404}
+    },
+    {
+      "id": "pagina-do-filtro",
+      "via": "http",
+      "method": "GET",
+      "path": "/",
+      "reach": "a tela servida na mesma origem de /pedidos",
+      "expect": {"status": 200, "contains": "id=\"filtro\""}
+    },
+    {
+      "id": "pagina-do-filtro-alias",
+      "via": "http",
+      "method": "GET",
+      "path": "/index.html",
+      "reach": "o mesmo HTML de /, pelo alias que o servidor publica",
+      "expect": {"status": 200, "contains": "id=\"filtro\""}
+    },
+    {
+      "id": "script-do-filtro",
+      "via": "http",
+      "method": "GET",
+      "path": "/filters.js",
+      "reach": "o script que a tela carrega",
+      "expect": {"status": 200, "contains": "fetch(\"/pedidos?\""}
+    },
+    {
+      "id": "filtro-na-tela-recusa",
+      "via": "browser",
+      "page": "/",
+      "reach": "abrir /, preencher fim antes do inicio e enviar o form#filtro",
+      "fill": {"inicio": "2026-12-02T00:00", "fim": "2026-12-01T00:00"},
+      "expect_in": "#erro",
+      "expect_text": "Filtro invalido: fim anterior ao inicio"
+    },
+    {
+      "id": "filtro-na-tela-lista",
+      "via": "browser",
+      "page": "/",
+      "reach": "abrir /, filtrar o dia 2026-12-01 e ler a lista",
+      "fill": {"inicio": "2026-12-01T00:00", "fim": "2026-12-01T23:59"},
+      "expect_in": "#lista",
+      "expect_text": "#2 Bruno"
+    },
+    {
+      "id": "filtro-na-tela-cliente",
+      "via": "browser",
+      "page": "/",
+      "reach": "abrir /, preencher o campo Cliente e ler a lista",
+      "fill": {"cliente": "bru"},
+      "expect_in": "#lista",
+      "expect_text": "#2 Bruno"
+    }
+  ]
+}

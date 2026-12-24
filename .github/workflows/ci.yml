@@ -1,0 +1,154 @@
+name: CI
+
+# Roda na abertura/atualizacao do PR, no push para main, por execucao manual e uma vez por semana (segunda, 06:00 UTC).
+# Sem segredos e com token somente leitura: um PR nao consegue usar este workflow para escrever em nada.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  # um grupo por tipo de evento e por PR/ref
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  travas:
+    name: travas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run_product_tests: ${{ steps.id.outputs.run_product_tests }}
+      run_cross_platform: ${{ steps.id.outputs.run_cross_platform }}
+      identify_outcome: ${{ steps.id.outcome }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      # os quatro passos rodam mesmo se outro falhar; qualquer falha derruba o job
+      - name: Identificar o que mudou
+        id: id
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_BRANCH: ${{ github.event.pull_request.head.ref }}
+          CI_PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [ -n "$PR_NUMBER" ]; then
+            # previous_filename: arquivo movido para src/ conta tambem pela origem
+            gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+          else
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" 2>/dev/null || git ls-files > "$RUNNER_TEMP/changed.txt"
+          fi
+          python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --github-output
+      - name: branch-protection (regras ativas da main)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/rules/branches/main" > "$RUNNER_TEMP/rules.json"
+          python3 factory/branch_wall.py --rules "$RUNNER_TEMP/rules.json"
+      - name: workflow-lint (SHA fixado, permissions, sem injecao, sem auto-merge)
+        if: ${{ !cancelled() }}
+        run: python3 factory/ci_lint_workflows.py .
+      - name: wiki-check (JSON, frontmatter, manifesto do OpenWiki)
+        if: ${{ !cancelled() }}
+        run: python3 factory/ci_identify.py wiki-check --root .
+
+  factory-tests:
+    name: factory-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Travas da fabrica (CLI, hooks, MCP, driver, CI)
+        run: python3 -m unittest discover -s tests -v
+
+  product-tests:
+    name: product-tests
+    needs: travas
+    # mudanca so de docs/wiki dispensa. "pulado" conta como aprovado em checks obrigatorios: so dispensa em PR,
+    # com a identificacao OK e um 'false' explicito. Identificacao falha ou output vazio = roda.
+    if: ${{ always() && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_product_tests == 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Chromium da tela
+        # ubuntu-latest e 26.04. O 1.55.0 nao tem Chromium para essa imagem:
+        # o merge do PR 43 deixou a main vermelha na run 48669529687.
+        # O 1.65.2 e a versao com build e dependencias de ubuntu 26.04.
+        run: |
+          python3 -m pip install playwright==1.65.2
+          python3 -m playwright install --with-deps chromium
+      - name: Testes do produto
+        run: |
+          python3 -m unittest tests.test_orders -v
+          python3 -m unittest tests.test_product_live -v
+          python3 -m unittest tests.test_product_screen -v
+        env:
+          FACTORY_SCREEN: required
+          FACTORY_SCREEN_DIR: ${{ runner.temp }}/client-agent-screenshots
+      - name: Publicar screenshots para analise do client-agent (sem video)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: client-agent-screenshots
+          path: ${{ runner.temp }}/client-agent-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  cross-platform:
+    name: cross-platform (${{ matrix.os }})
+    # INFORMATIVO (nao e check obrigatorio): mostra se a Factory roda em macOS e Windows nativo
+    needs: travas
+    # PR: so Windows, e so quando a mudanca nao e so de produto. Manual e semanal: os dois. Push em main: nenhum.
+    if: ${{ always() && github.event_name != 'push' && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_cross_platform == 'false') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    # so em PR: falha semanal ou manual precisa aparecer vermelha
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["macos-latest", "windows-latest"]') }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Diagnostico do ambiente
+        shell: bash
+        run: python factory/doctor.py --text || true
+      - name: Travas da fabrica
+        shell: bash
+        run: python -m unittest discover -s tests -v

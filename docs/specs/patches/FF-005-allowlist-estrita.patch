@@ -1,0 +1,512 @@
+diff --git a/.claude/hooks/bash_guard.py b/.claude/hooks/bash_guard.py
+index 77945cb..e8ff128 100644
+--- a/.claude/hooks/bash_guard.py
++++ b/.claude/hooks/bash_guard.py
+@@ -17,6 +17,7 @@ Dois modos:
+ 
+ Falha FECHADA: qualquer erro inesperado aqui bloqueia o comando (exit 2).
+ """
++import json
+ import os
+ import posixpath
+ import re
+@@ -98,6 +99,9 @@ def _unquoted(cmd):
+                 q = None
+         elif c == "\\":
+             i += 1
++        elif c == "#" and (i == 0 or cmd[i - 1] in " \t\n;&|()"):
++            j = cmd.find("\n", i)  # comentario ate o fim da linha: um '<<' ali NAO e heredoc
++            i = len(cmd) if j == -1 else j - 1
+         elif c in "'\"":
+             q = c
+         else:
+@@ -116,7 +120,9 @@ def split_heredocs(cmd):
+         m = HEREDOC_RE.search(cmd, pos)
+         if not m:
+             break
+-        if m.start() not in free:
++        # na duvida NAO remove o corpo: as linhas passam a ser analisadas como comandos (falha segura)
++        if (m.start() not in free or cmd[max(0, m.start() - 1):m.start()] == "<"  # '<<<' here-string
++                or (m.group(3) and m.group(3)[0] not in " \t;|&)<>")):          # delimitador que o regex nao cobre
+             pos = m.start() + 2
+             continue
+         if not m.group(1) and ("$(" in m.group(4) or "`" in m.group(4)):
+@@ -603,6 +609,105 @@ def read_roots():
+             os.path.realpath("/tmp"), os.path.realpath("/var/tmp")]
+ 
+ 
++def _load_strict_table():
++    try:
++        return json.loads((Path(__file__).resolve().parent / "strict_allowlist.json").read_text(encoding="utf-8"))
++    except (OSError, ValueError):
++        return {}  # sem tabela: segue so com as checagens anteriores
++
++
++STRICT_TABLE = _load_strict_table()
++_TMP_LISTING = re.compile(r"/(var/)?tmp(/claude-[^/]+(/s)?)?")
++
++
++def _in_roots(real):
++    return any(real == r or real.startswith(r + os.sep) for r in read_roots())
++
++
++def _check_path(a, ctx, role):
++    """Posicional de leitor: dentro das raizes (realpath: symlink de nome simples tambem), sem '~', sem listar /tmp."""
++    if a.startswith("~"):
++        strict_fail("leitura em '~' (home) nao permitida: so projeto, ../wt e /tmp", role)
++    if "/" in a or a.startswith(".") or os.path.lexists(os.path.join(str(ctx.cwd or PROJECT), a)):
++        real = os.path.realpath(os.path.join(str(ctx.cwd or PROJECT), a))
++        if not _in_roots(real):
++            strict_fail(f"leitura fora das raizes de trabalho (projeto, ../wt, /tmp): {a}", role)
++        if _TMP_LISTING.fullmatch(real.replace(os.sep, "/")):
++            strict_fail(f"listar {a} nao e permitido (so arquivos nomeados em /tmp)", role)
++
++
++def reader_check(name, args, ctx, role):
++    """Leitor do estrito: conjunto FECHADO de opcoes (strict_allowlist.json) e posicionais validados."""
++    readers = STRICT_TABLE.get("readers")
++    if readers is None:
++        return  # tabela ausente: comportamento anterior
++    if name == "find":
++        return find_check(args, ctx, role)
++    if name == "sed":  # forma unica, validada adiante; so confere os caminhos
++        for a in args:
++            if not a.startswith("-"):
++                _check_path(a, ctx, role)
++        return
++    spec = readers.get(name)
++    if spec is None:
++        strict_fail(f"'{name}' sem entrada em strict_allowlist.json (fechado por padrao)", role)
++    opts, vals = set(spec.get("opts", [])), set(spec.get("val", []))
++    pos, i = [], 0
++    while i < len(args):
++        a = args[i]
++        if a == "--":
++            pos.extend(args[i + 1:])
++            break
++        if a.startswith("--"):
++            base = a.split("=", 1)[0]
++            if base not in opts:
++                strict_fail(f"opcao '{base}' de {name} fora da lista fechada do estrito", role)
++            if base in vals and "=" not in a:
++                i += 1
++        elif a.startswith("-") and len(a) > 1:
++            if spec.get("numeric") and a[1:].isdigit():
++                pass
++            else:
++                cluster = a[1:]
++                for k, ch in enumerate(cluster):
++                    flag = "-" + ch
++                    if flag not in opts:
++                        strict_fail(f"opcao '{flag}' de {name} fora da lista fechada do estrito", role)
++                    if flag in vals:
++                        if k == len(cluster) - 1:
++                            i += 1
++                        break
++        else:
++            pos.append(a)
++        i += 1
++    if spec.get("max_pos") is not None and len(pos) > spec["max_pos"]:
++        strict_fail(f"{name} aceita no maximo {spec['max_pos']} argumento(s) posicional(is)", role)
++    for a in pos:
++        _check_path(a, ctx, role)
++
++
++def find_check(args, ctx, role):
++    spec = STRICT_TABLE.get("find", {})
++    flags, vals, vpath = set(spec.get("flags", [])), set(spec.get("val", [])), set(spec.get("val_path", []))
++    i = 0
++    while i < len(args) and not args[i].startswith(("-", "!", "(")):
++        _check_path(args[i], ctx, role)
++        i += 1
++    while i < len(args):
++        t = args[i]
++        if t in flags:
++            pass
++        elif t in vals or t in vpath:
++            i += 1
++            if i >= len(args):
++                strict_fail(f"find {t} sem valor", role)
++            if t in vpath:
++                _check_path(args[i], ctx, role)
++        else:
++            strict_fail(f"find: '{t}' fora da lista fechada do estrito (sem -exec/-delete/-fprint*/-L)", role)
++        i += 1
++
++
+ FACTORY_READ_SUBS = {"show", "board", "stats", "verify-trail", "scope-check"}
+ # Verificacao local do builder: so o executavel e as opcoes abaixo. Nada de script de package.json (codigo arbitrario),
+ # nada de watch (trava o agente), nada que grave arquivo fora do que o proprio teste faz.
+@@ -661,8 +766,12 @@ def strict_check(segs, ctx, text):
+     cd_seen = any(s["argv"] and posixpath.basename(s["argv"][0]) in ("cd", "pushd", "popd") for s in segs)
+     for seg in segs:
+         for op, tgt in seg["redirs"]:
+-            if op in ("<", "<&") or (op == ">&" and re.fullmatch(r"\d+|-", tgt)):
++            if op == "<&" or (op == ">&" and re.fullmatch(r"\d+|-", tgt)):
+                 continue
++            if op == "<":
++                if tgt == "/dev/null":
++                    continue
++                strict_fail(f"redirecionamento de entrada '< {tgt}' nao permitido: passe o arquivo como argumento", role)
+             if op in ("<<", "<<<"):
+                 if not can_tmp:
+                     strict_fail("heredoc nao permitido", role)
+@@ -686,16 +795,19 @@ def strict_check(segs, ctx, text):
+                             "precisa saber para onde o shell vai", role)
+             ctx.cwd = Path(pjoin(ctx.cwd or PROJECT, args[0]))
+             continue
+-        if name in FILE_READERS:
+-            for a in args:
+-                if a.startswith("-"):
+-                    continue
+-                if a.startswith("~"):
+-                    strict_fail("leitura em '~' (home) nao permitida: so projeto, ../wt e /tmp", role)
+-                if "/" in a or a.startswith("."):
+-                    real = os.path.realpath(os.path.join(str(ctx.cwd or PROJECT), a))
+-                    if not any(real == r or real.startswith(r + os.sep) for r in read_roots()):
+-                        strict_fail(f"leitura fora das raizes de trabalho (projeto, ../wt, /tmp): {a}", role)
++        if name in FILE_READERS or name == "date":
++            if STRICT_TABLE.get("readers") is not None:
++                reader_check(name, args, ctx, role)
++            else:  # tabela ausente: checagem anterior
++                for a in args:
++                    if a.startswith("-"):
++                        continue
++                    if a.startswith("~"):
++                        strict_fail("leitura em '~' (home) nao permitida: so projeto, ../wt e /tmp", role)
++                    if "/" in a or a.startswith("."):
++                        real = os.path.realpath(os.path.join(str(ctx.cwd or PROJECT), a))
++                        if not any(real == r or real.startswith(r + os.sep) for r in read_roots()):
++                            strict_fail(f"leitura fora das raizes de trabalho (projeto, ../wt, /tmp): {a}", role)
+         if name in READ_CMDS:
+             if name == "sed" and not (len(args) >= 3 and args[0] == "-n" and re.fullmatch(r"\d+(,(\d+|\$))?p", args[1])):
+                 strict_fail("sed so como `sed -n 'N,Mp' arquivo`", role)
+@@ -771,6 +883,10 @@ def strict_git(argv, role):
+     i = 1
+     while i < len(argv) and argv[i].startswith("-"):
+         if argv[i] == "-C":
++            tgt = argv[i + 1] if i + 1 < len(argv) else ""
++            real = os.path.realpath(os.path.join(str(PROJECT), tgt)) if tgt else ""
++            if not tgt or tgt.startswith("~") or not _in_roots(real):
++                strict_fail("git -C so para repositorios dentro do projeto, de ../wt ou de /tmp", role)
+             i += 2
+         elif argv[i] in ("--no-pager", "-P", "--no-optional-locks"):
+             i += 1
+@@ -780,7 +896,7 @@ def strict_git(argv, role):
+     pos = [a for a in args if not a.startswith("-")]
+     if sub not in GIT_READ:
+         strict_fail(f"git {sub or '?'} fora da lista de leitura", role)
+-    if any(a.startswith(("--output", "--ext-diff", "--open-files-in-pager", "-O", "--exec")) for a in args):
++    if any(a.startswith(("--output", "--ext-diff", "--open-files-in-pager", "-O", "--exec", "--no-index")) for a in args):
+         strict_fail("opcao do git que escreve arquivo ou executa programa", role)
+     listing = any(a in ("-l", "--list", "--contains", "--merged", "--no-merged") for a in args)
+     if sub == "branch" and (any(a in BRANCH_WRITE for a in args) or (pos and not listing)):
+diff --git a/.claude/hooks/strict_allowlist.json b/.claude/hooks/strict_allowlist.json
+new file mode 100644
+index 0000000..29090f0
+--- /dev/null
++++ b/.claude/hooks/strict_allowlist.json
+@@ -0,0 +1,303 @@
++{
++  "_doc": "FF-005: por comando de leitura, o conjunto FECHADO de opcoes do modo estrito. 'opts' = permitidas; 'val' = as que consomem o proximo argumento; 'max_pos' = maximo de posicionais; 'numeric' = aceita -N (ex.: head -5). Opcao fora do conjunto = negado. Ver docs/specs/strict-allowlist.md.",
++  "readers": {
++    "cat": {
++      "opts": [
++        "-n",
++        "-A",
++        "-b",
++        "-s",
++        "-E",
++        "-T",
++        "-v",
++        "--number",
++        "--show-all"
++      ]
++    },
++    "head": {
++      "opts": [
++        "-n",
++        "-c",
++        "-q",
++        "-v"
++      ],
++      "val": [
++        "-n",
++        "-c"
++      ],
++      "numeric": true
++    },
++    "tail": {
++      "opts": [
++        "-n",
++        "-c",
++        "-q",
++        "-v"
++      ],
++      "val": [
++        "-n",
++        "-c"
++      ],
++      "numeric": true
++    },
++    "wc": {
++      "opts": [
++        "-l",
++        "-w",
++        "-c",
++        "-m",
++        "-L"
++      ]
++    },
++    "stat": {
++      "opts": [
++        "-c"
++      ],
++      "val": [
++        "-c"
++      ]
++    },
++    "file": {
++      "opts": [
++        "-b"
++      ]
++    },
++    "nl": {
++      "opts": []
++    },
++    "tac": {
++      "opts": []
++    },
++    "rev": {
++      "opts": []
++    },
++    "ls": {
++      "opts": [
++        "-l",
++        "-a",
++        "-1",
++        "-R",
++        "-h",
++        "-t",
++        "-S",
++        "-d",
++        "-A",
++        "-F",
++        "-r"
++      ]
++    },
++    "grep": {
++      "opts": [
++        "-r",
++        "-n",
++        "-i",
++        "-l",
++        "-L",
++        "-c",
++        "-E",
++        "-F",
++        "-w",
++        "-v",
++        "-H",
++        "-h",
++        "-o",
++        "-q",
++        "-s",
++        "-A",
++        "-B",
++        "-C",
++        "-m",
++        "-e",
++        "-I",
++        "-a",
++        "-x",
++        "--include",
++        "--exclude",
++        "--exclude-dir",
++        "--line-number",
++        "--ignore-case",
++        "--files-with-matches",
++        "--count",
++        "--no-messages",
++        "--color",
++        "--binary-files"
++      ],
++      "val": [
++        "-A",
++        "-B",
++        "-C",
++        "-m",
++        "-e",
++        "--include",
++        "--exclude",
++        "--exclude-dir",
++        "--binary-files"
++      ]
++    },
++    "rg": {
++      "opts": [
++        "-n",
++        "-i",
++        "-l",
++        "-c",
++        "-w",
++        "-F",
++        "-S",
++        "-g",
++        "-t",
++        "-A",
++        "-B",
++        "-C",
++        "-e",
++        "-m",
++        "-H",
++        "-h",
++        "-o",
++        "-v",
++        "-s",
++        "-x",
++        "-I",
++        "--hidden",
++        "--no-ignore",
++        "--files-with-matches",
++        "--count",
++        "--glob",
++        "--type",
++        "--line-number",
++        "--color",
++        "--no-heading",
++        "--max-depth"
++      ],
++      "val": [
++        "-g",
++        "-t",
++        "-A",
++        "-B",
++        "-C",
++        "-e",
++        "-m",
++        "--glob",
++        "--type",
++        "--max-depth"
++      ]
++    },
++    "sort": {
++      "opts": [
++        "-n",
++        "-r",
++        "-u",
++        "-f",
++        "-k",
++        "-t",
++        "-b",
++        "-h",
++        "-V"
++      ],
++      "val": [
++        "-k",
++        "-t"
++      ]
++    },
++    "uniq": {
++      "opts": [
++        "-c",
++        "-d",
++        "-u",
++        "-i"
++      ],
++      "max_pos": 1
++    },
++    "cut": {
++      "opts": [
++        "-d",
++        "-f",
++        "-c",
++        "-s",
++        "-b"
++      ],
++      "val": [
++        "-d",
++        "-f",
++        "-c",
++        "-b"
++      ]
++    },
++    "column": {
++      "opts": [
++        "-t",
++        "-s"
++      ],
++      "val": [
++        "-s"
++      ]
++    },
++    "diff": {
++      "opts": [
++        "-u",
++        "-q",
++        "-r",
++        "-w",
++        "-b",
++        "-N",
++        "-U"
++      ],
++      "val": [
++        "-U"
++      ],
++      "max_pos": 2
++    },
++    "jq": {
++      "opts": [
++        "-r",
++        "-c",
++        "-e",
++        "-s",
++        "-n",
++        "-S",
++        "-M",
++        "-C"
++      ]
++    },
++    "base64": {
++      "opts": [
++        "-d",
++        "-w"
++      ],
++      "val": [
++        "-w"
++      ]
++    },
++    "date": {
++      "opts": [
++        "-u",
++        "-I",
++        "-R"
++      ]
++    }
++  },
++  "find": {
++    "flags": [
++      "-print",
++      "-a",
++      "-o",
++      "-not",
++      "!"
++    ],
++    "val": [
++      "-name",
++      "-iname",
++      "-type",
++      "-maxdepth",
++      "-mindepth",
++      "-mtime",
++      "-mmin",
++      "-size",
++      "-path",
++      "-ipath",
++      "-regex"
++    ],
++    "val_path": [
++      "-newer"
++    ]
++  }
++}

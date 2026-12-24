@@ -1,0 +1,147 @@
+diff --git a/.claude/hooks/bash_guard.py b/.claude/hooks/bash_guard.py
+index 7b4a72f..7073721 100644
+--- a/.claude/hooks/bash_guard.py
++++ b/.claude/hooks/bash_guard.py
+@@ -86,7 +86,7 @@ def expand(tok, ctx):
+ # ------------------------------------------------------------------ parsing
+ def _unquoted(cmd):
+     """Indices de `cmd` fora de aspas simples/duplas e nao escapados."""
+-    out, q, i = set(), None, 0
++    out, q, i, esc = set(), None, 0, -1
+     while i < len(cmd):
+         c = cmd[i]
+         if q == "'":
+@@ -98,8 +98,9 @@ def _unquoted(cmd):
+             elif c == '"':
+                 q = None
+         elif c == "\\":
++            esc = i + 1  # caractere escapado: nao conta como separador
+             i += 1
+-        elif c == "#" and (i == 0 or cmd[i - 1] in " \t\n;&|()"):
++        elif c == "#" and (i == 0 or (cmd[i - 1] in " \t\n;&|()" and i - 1 != esc)):
+             j = cmd.find("\n", i)  # comentario ate o fim da linha: um '<<' ali NAO e heredoc
+             i = len(cmd) if j == -1 else j - 1
+         elif c in "'\"":
+@@ -785,19 +786,53 @@ def strict_fail(msg, role):
+     deny(f"[modo estrito, papel '{role}'] {msg}")
+ 
+ 
++def _strict_syntax_check(text, role):
++    """O estrito NAO modela escape, comentario, aspas ANSI-C nem expansao de chaves: cada tentativa de modelar deixou um
++    contorno (a cada rodada, um novo). Em vez disso, nega essa sintaxe FORA de aspas: '\\' , '#', $'..' / $\"..\" e
++    {a,b} / {a..b} dentro de uma palavra. Dentro de aspas tudo segue literal (grep 'a\\.b', jq '{a: .b}', "{a,b}")."""
++    q, i, n = None, 0, len(text)
++    brace = sep = False  # na palavra corrente: '{' sem aspas / ',' ou '..' sem aspas
++
++    def bad(msg):
++        strict_fail(msg + " (nao e permitido fora de aspas no estrito: o guard nao modela esta sintaxe)", role)
++
++    while i < n:
++        c = text[i]
++        if q == "'":
++            if c == "'":
++                q = None
++        elif q == '"':
++            if c == "\\":
++                i += 1
++            elif c == '"':
++                q = None
++        elif c == "\\":
++            bad("barra invertida (escape)")
++        elif c == "#":
++            bad("'#' (comentario ou meio de palavra)")
++        elif c == "$" and text[i + 1:i + 2] in ("'", '"'):
++            bad("aspas $'...' / $\"...\"")
++        elif c in "'\"":
++            q = c
++        elif c in " \t\n;&|()<>":
++            if brace and sep:
++                bad("expansao de chaves {a,b} / {a..b}")
++            brace = sep = False
++        else:
++            if c == "{":
++                brace = True
++            elif c == "," or (c == "." and text[i + 1:i + 2] == "."):
++                sep = True
++        i += 1
++    if brace and sep:
++        bad("expansao de chaves {a,b} / {a..b}")
++
++
+ def strict_check(segs, ctx, text):
+     role = ctx.role
+     if "$(" in text or "`" in text:
+         strict_fail("substituicao de comando ($(...) ou crase) nao e permitida", role)
+-    free = _unquoted(text)
+-    for k in free:
+-        if text[k] == "$" and text[k + 1:k + 2] in ("'", '"'):
+-            strict_fail("aspas $'...' e $\"...\" nao sao permitidas no estrito: o guard nao modela os escapes delas", role)
+-    # expansao de chaves ({a,b} ou {a..b}) so existe FORA de aspas; o bash a expande e o guard veria o texto literal
+-    masked = "".join(c if i in free else " " for i, c in enumerate(text))
+-    if re.search(r"\{[^{}\s]*(,|\.\.)[^{}\s]*\}", masked):
+-        strict_fail("expansao de chaves {a,b} / {a..b} nao e permitida no estrito: o guard checaria o texto literal, "
+-                    "nao os caminhos que o bash vai expandir", role)
++    _strict_syntax_check(text, role)
+     can_tmp = role in ("pr-review", "integrations")
+     cd_seen = any(s["argv"] and posixpath.basename(s["argv"][0]) in ("cd", "pushd", "popd") for s in segs)
+     for seg in segs:
+diff --git a/tests/test_strict_allowlist_v5.py b/tests/test_strict_allowlist_v5.py
+new file mode 100644
+index 0000000..4922e6f
+--- /dev/null
++++ b/tests/test_strict_allowlist_v5.py
+@@ -0,0 +1,54 @@
++"""FF-005 v5: o estrito nega escape, '#', ANSI-C e expansao de chaves FORA de aspas (nao tenta modelar)."""
++import json
++import os
++import subprocess
++import sys
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++HOOK = ROOT / ".claude" / "hooks" / "bash_guard.py"
++
++
++def guard(cmd, role="qa", strict=True):
++    env = {**os.environ, "FACTORY_HOME": str(ROOT / "factory"), "CLAUDE_PROJECT_DIR": str(ROOT)}
++    env.pop("FACTORY_BASH_MODE", None)
++    payload = {"tool_input": {"command": cmd}, "cwd": str(ROOT).replace("\\", "/")}
++    if strict:
++        payload.update(agent_id="a", agent_type=role)
++    return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), capture_output=True,
++                          text=True, env=env, timeout=60).returncode
++
++
++class V5SyntaxDenied(unittest.TestCase):
++    def test_escaped_hash_comment_trick(self):
++        for c in ("echo \\ # $'\\'' ; git push --force #'", "echo \\;# $'\\'' ; git push --force #'",
++                  "cat \\ #x {.env,README.md}"):
++            for role in ("qa", "pr-review"):
++                self.assertEqual(guard(c, role), 2, f"{role}: {c}")
++
++    def test_brace_expansion_with_quoted_or_escaped_parts(self):
++        for c in ("cat {.env,READ\\ME.md}", 'cat {.env,""README.md}', 'cat {/proc/self/environ,""x}',
++                  "cat {/etc/passwd,'README.md'}", 'ls {/tmp,"docs"}', "cat {a\\ b,c}", "cat {/etc/shadow,README.md}",
++                  "cat {a,{b,c}}", "cat file{1..10..2}"):
++            self.assertEqual(guard(c), 2, c)
++
++    def test_backslash_hash_and_ansi_c_outside_quotes_denied(self):
++        for c in ("echo a\\ b", "echo x # comentario", "echo a#b", "echo $'x'", 'echo $"x"'):
++            self.assertEqual(guard(c), 2, c)
++
++    def test_inside_quotes_stays_literal(self):
++        for c in ("grep -n 'a\\.b' README.md", "grep -n 'foo$' README.md", 'grep "x$" README.md', "jq '{a: .b, c: 1}' /tmp/x.json",
++                  'grep -E "x{1,2}" README.md', "grep -n 'a#b' README.md", "gh api repos/{owner}/{repo}/pulls",
++                  "grep -E 'a|b' README.md", 'printf "%s\\n" ok', "cat docs/../README.md"):
++            role = "pr-review" if c.startswith("gh") else "qa"
++            self.assertEqual(guard(c, role), 0, c)
++
++
++class V5MainModeUnchanged(unittest.TestCase):
++    def test_main_mode_still_allows_comments(self):
++        self.assertEqual(guard("echo ok # nota", strict=False), 0)
++
++
++if __name__ == "__main__":
++    unittest.main()

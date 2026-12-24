@@ -1,3 +1,28 @@
+# software-factory-ade
+
+Um ADE com a interface do [T3 Code](https://github.com/pingdotgg/t3code) e o motor da [Software Factory](https://github.com/juliopessan/software-factory). Fase 0: as duas bases no mesmo repositório, sem telas novas.
+
+- De onde veio o T3 e o que mudou: [`UPSTREAM.md`](UPSTREAM.md).
+- Regras da Factory: [`docs/specs/factory-spec.md`](docs/specs/factory-spec.md). Time Mac + Windows e roteiro de aceitação: [`docs/specs/team-setup.md`](docs/specs/team-setup.md).
+
+<!-- prettier-ignore -->
+| Precisa de | Versão | Para quê |
+|---|---|---|
+| Node.js e pnpm | os de `package.json` | instalar, compilar e iniciar o T3 |
+| Python | 3.13 (testado) | CLI, hooks e MCP da Factory |
+| Git | 2.38+ | worktrees por card (`worktree list -z`) e prova de merge (`merge-tree --write-tree`) |
+
+```bash
+vp i
+vp run --filter t3 --filter @t3tools/web build
+node apps/server/dist/bin.mjs serve
+python3 -m unittest discover -s tests
+```
+
+Abra este repositório como projeto no T3 e escolha Claude: a sessão começa como `chief-of-staff`. Mantenha as threads em **Local**, porque o quadro da Factory não é versionado e aparece vazio em worktree criado pelo T3.
+
+---
+
 # T3 Code
 
 T3 Code is an "agent harness control surface". It enables control of the agents on your machine with a best-in-class mobile app ([iOS](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android](https://play.google.com/store/apps/details?id=com.t3tools.t3code)), [web app](https://app.t3.codes) and [Electron-based desktop app](https://t3.codes).

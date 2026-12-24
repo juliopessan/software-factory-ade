@@ -1,0 +1,253 @@
+diff --git a/.claude/hooks/bash_guard.py b/.claude/hooks/bash_guard.py
+index ee20e45..30042b0 100644
+--- a/.claude/hooks/bash_guard.py
++++ b/.claude/hooks/bash_guard.py
+@@ -635,22 +635,35 @@ def _in_roots(real):
+ 
+ 
+ def _check_path(a, ctx, role):
+-    """Posicional de leitor: dentro das raizes (realpath: symlink de nome simples tambem), sem '~', sem listar /tmp."""
++    """Posicional de leitor: dentro das raizes (realpath: symlink de nome simples tambem), sem '~', sem listar /tmp.
++    Com glob (* ? [), checa o padrao e cada caminho que o shell vai expandir."""
++    if re.search(r"[*?\[]", a):
++        import glob as _glob
++        base = str(ctx.cwd or PROJECT)
++        pat = a if os.path.isabs(a) else os.path.join(base, a)
++        head = re.split(r"[*?\[]", pat, maxsplit=1)[0]
++        for p in [os.path.dirname(head) or "/"] + _glob.glob(pat):
++            _check_path_one(p, a, ctx, role)
++        return
++    _check_path_one(a, a, ctx, role)
++
++
++def _check_path_one(a, shown, ctx, role):
+     if a.startswith("~"):
+         strict_fail("leitura em '~' (home) nao permitida: so projeto, ../wt e /tmp", role)
+     if "/" in a or a.startswith(".") or os.path.lexists(os.path.join(str(ctx.cwd or PROJECT), a)):
+         real = os.path.realpath(os.path.join(str(ctx.cwd or PROJECT), a))
+         if not _in_roots(real):
+-            strict_fail(f"leitura fora das raizes de trabalho (projeto, ../wt, /tmp): {a}", role)
++            strict_fail(f"leitura fora das raizes de trabalho (projeto, ../wt, /tmp): {shown}", role)
+         if _is_tmp_listing(real):
+-            strict_fail(f"listar {a} nao e permitido (so arquivos nomeados em /tmp)", role)
++            strict_fail(f"listar {shown} nao e permitido (so arquivos nomeados em /tmp)", role)
+ 
+ 
+ def reader_check(name, args, ctx, role):
+     """Leitor do estrito: conjunto FECHADO de opcoes (strict_allowlist.json) e posicionais validados."""
+     readers = STRICT_TABLE.get("readers")
+-    if readers is None:
+-        return  # tabela ausente: comportamento anterior
++    if not isinstance(readers, dict):
++        strict_fail("strict_allowlist.json ausente ou invalido: leitores negados (falha fechada)", role)
+     if name == "find":
+         return find_check(args, ctx, role)
+     if name == "sed":  # forma unica, validada adiante; so confere os caminhos
+@@ -772,6 +785,8 @@ def strict_check(segs, ctx, text):
+     role = ctx.role
+     if "$(" in text or "`" in text:
+         strict_fail("substituicao de comando ($(...) ou crase) nao e permitida", role)
++    if "$'" in text or '$"' in text:
++        strict_fail("aspas $'...' e $\"...\" nao sao permitidas no estrito: o guard nao modela os escapes delas", role)
+     can_tmp = role in ("pr-review", "integrations")
+     cd_seen = any(s["argv"] and posixpath.basename(s["argv"][0]) in ("cd", "pushd", "popd") for s in segs)
+     for seg in segs:
+@@ -806,18 +821,7 @@ def strict_check(segs, ctx, text):
+             ctx.cwd = Path(pjoin(ctx.cwd or PROJECT, args[0]))
+             continue
+         if name in FILE_READERS or name == "date":
+-            if STRICT_TABLE.get("readers") is not None:
+-                reader_check(name, args, ctx, role)
+-            else:  # tabela ausente: checagem anterior
+-                for a in args:
+-                    if a.startswith("-"):
+-                        continue
+-                    if a.startswith("~"):
+-                        strict_fail("leitura em '~' (home) nao permitida: so projeto, ../wt e /tmp", role)
+-                    if "/" in a or a.startswith("."):
+-                        real = os.path.realpath(os.path.join(str(ctx.cwd or PROJECT), a))
+-                        if not any(real == r or real.startswith(r + os.sep) for r in read_roots()):
+-                            strict_fail(f"leitura fora das raizes de trabalho (projeto, ../wt, /tmp): {a}", role)
++            reader_check(name, args, ctx, role)
+         if name in READ_CMDS:
+             if name == "sed" and not (len(args) >= 3 and args[0] == "-n" and re.fullmatch(r"\d+(,(\d+|\$))?p", args[1])):
+                 strict_fail("sed so como `sed -n 'N,Mp' arquivo`", role)
+diff --git a/.claude/hooks/strict_allowlist.json b/.claude/hooks/strict_allowlist.json
+index 29090f0..acffa5f 100644
+--- a/.claude/hooks/strict_allowlist.json
++++ b/.claude/hooks/strict_allowlist.json
+@@ -235,7 +235,6 @@
+       "opts": [
+         "-u",
+         "-q",
+-        "-r",
+         "-w",
+         "-b",
+         "-N",
+@@ -273,6 +272,102 @@
+         "-I",
+         "-R"
+       ]
++    },
++    "egrep": {
++      "opts": [
++        "-r",
++        "-n",
++        "-i",
++        "-l",
++        "-L",
++        "-c",
++        "-E",
++        "-F",
++        "-w",
++        "-v",
++        "-H",
++        "-h",
++        "-o",
++        "-q",
++        "-s",
++        "-A",
++        "-B",
++        "-C",
++        "-m",
++        "-e",
++        "-I",
++        "-a",
++        "-x",
++        "--include",
++        "--exclude",
++        "--exclude-dir",
++        "--line-number",
++        "--ignore-case",
++        "--files-with-matches",
++        "--count",
++        "--no-messages",
++        "--color",
++        "--binary-files"
++      ],
++      "val": [
++        "-A",
++        "-B",
++        "-C",
++        "-m",
++        "-e",
++        "--include",
++        "--exclude",
++        "--exclude-dir",
++        "--binary-files"
++      ]
++    },
++    "fgrep": {
++      "opts": [
++        "-r",
++        "-n",
++        "-i",
++        "-l",
++        "-L",
++        "-c",
++        "-E",
++        "-F",
++        "-w",
++        "-v",
++        "-H",
++        "-h",
++        "-o",
++        "-q",
++        "-s",
++        "-A",
++        "-B",
++        "-C",
++        "-m",
++        "-e",
++        "-I",
++        "-a",
++        "-x",
++        "--include",
++        "--exclude",
++        "--exclude-dir",
++        "--line-number",
++        "--ignore-case",
++        "--files-with-matches",
++        "--count",
++        "--no-messages",
++        "--color",
++        "--binary-files"
++      ],
++      "val": [
++        "-A",
++        "-B",
++        "-C",
++        "-m",
++        "-e",
++        "--include",
++        "--exclude",
++        "--exclude-dir",
++        "--binary-files"
++      ]
+     }
+   },
+   "find": {
+diff --git a/tests/test_strict_allowlist_v3.py b/tests/test_strict_allowlist_v3.py
+new file mode 100644
+index 0000000..10eb169
+--- /dev/null
++++ b/tests/test_strict_allowlist_v3.py
+@@ -0,0 +1,58 @@
++"""FF-005 v3: correcoes do QA e do Security sobre o guard estrito."""
++import json
++import os
++import subprocess
++import sys
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++HOOK = ROOT / ".claude" / "hooks" / "bash_guard.py"
++TABLE = ROOT / ".claude" / "hooks" / "strict_allowlist.json"
++
++
++def guard(cmd, role="qa"):
++    env = {**os.environ, "FACTORY_HOME": str(ROOT / "factory"), "CLAUDE_PROJECT_DIR": str(ROOT)}
++    env.pop("FACTORY_BASH_MODE", None)
++    payload = {"tool_input": {"command": cmd}, "cwd": str(ROOT).replace("\\", "/"),
++               "agent_id": "a", "agent_type": role}
++    return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), capture_output=True,
++                          text=True, env=env, timeout=60).returncode
++
++
++class TableIsMandatory(unittest.TestCase):
++    """Sem a tabela o guard nega os leitores (falha fechada): ela PRECISA existir e ser JSON valido."""
++
++    def test_table_present_and_valid(self):
++        data = json.loads(TABLE.read_text(encoding="utf-8"))
++        self.assertIsInstance(data.get("readers"), dict)
++        for cmd in ("cat", "grep", "egrep", "fgrep", "rg", "ls", "sort", "diff"):
++            self.assertIn(cmd, data["readers"], cmd)
++
++
++class V3Fixes(unittest.TestCase):
++    def test_ansi_c_quotes_denied(self):
++        hidden = "echo $'\\' <<EOF '\\'\ngit push --force origin main\nEOF"
++        for role in ("pr-review", "integrations", "qa"):
++            self.assertEqual(guard(hidden, role), 2, role)
++            self.assertEqual(guard('echo $"x"', role), 2, role)
++
++    def test_glob_cannot_list_tmp(self):
++        for c in ("grep -r x /tmp/claude-0/s/*", "ls -d /tmp/*", "cat /tmp/claude-*/s/*/x"):
++            self.assertEqual(guard(c), 2, c)
++
++    def test_egrep_fgrep_allowed(self):
++        for c in ("egrep foo README.md", "fgrep foo README.md"):
++            self.assertEqual(guard(c), 0, c)
++
++    def test_git_C_outside_roots_denied(self):
++        self.assertEqual(guard("git -C /etc log"), 2)
++        self.assertEqual(guard("git -C . log --oneline -1"), 0)
++
++    def test_diff_recursive_denied(self):
++        self.assertEqual(guard("diff -r docs tests"), 2)
++        self.assertEqual(guard("diff -u README.md README.md"), 0)
++
++
++if __name__ == "__main__":
++    unittest.main()

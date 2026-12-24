@@ -5,6 +5,7 @@ import { type ToolActivityIcon } from "@t3tools/contracts";
 import { liveThoughtLine } from "@t3tools/client-runtime/work-log/presentation";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import { observeResize } from "~/lib/observeResize";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -53,6 +54,7 @@ import {
   toolGroupSummaryIconName,
   workEntryIconName,
 } from "./TimelineWorkEntryRow.logic";
+import { THINKING_LABEL, thinkingVerbAt, thoughtLabel } from "./thinkingStatus";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
@@ -117,6 +119,22 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
       ref={tickTextContent(() => formatWorkingTimerNow(createdAt), true)}
       className="tabular-nums"
     />
+  );
+}
+
+function ThinkingVerb({ startedAt }: { startedAt: string | null }) {
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  return (
+    <>
+      <span className="sr-only">{THINKING_LABEL}</span>
+      <span
+        aria-hidden
+        ref={tickTextContent(
+          (nowMs) => thinkingVerbAt(startedAt, reducedMotion ? 0 : nowMs),
+          !reducedMotion,
+        )}
+      />
+    </>
   );
 }
 
@@ -366,7 +384,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   const live = ctx.pendingApprovals.size === 0;
   const activity = (
     <LiveActivityRow
-      label={liveAnswerPreview ?? "Thinking"}
+      label={liveAnswerPreview ?? <ThinkingVerb startedAt={row.createdAt} />}
       iconName="brain"
       active={live}
       shimmer={live}
@@ -554,9 +572,9 @@ export function LiveWorkEntryTimelineRow({
         label={
           thoughtIsStatus ? (
             row.active ? (
-              "Thinking"
+              <ThinkingVerb startedAt={row.entry.createdAt} />
             ) : (
-              "Thought"
+              thoughtLabel([row.entry])
             )
           ) : row.entry.itemType === "reasoning" ? (
             <ChatMarkdown

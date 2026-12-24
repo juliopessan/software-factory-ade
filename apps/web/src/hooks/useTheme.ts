@@ -11,6 +11,7 @@ import {
   isKnownThemePreference,
   getThemePreferenceMode,
   getThemePreviewAppearance,
+  LEDGER_THEME,
   parseThemeHalves,
   resolveDesktopTheme,
   resolveThemeAppearance,
@@ -196,7 +197,8 @@ export function readThemePreference(): Theme {
       cause,
     });
   }
-  if (raw !== null && isKnownThemePreference(raw)) {
+  if (raw === null) return LEDGER_THEME.id;
+  if (isKnownThemePreference(raw)) {
     return canonicalThemePreference(raw);
   }
   return DEFAULT_THEME_SNAPSHOT.theme;

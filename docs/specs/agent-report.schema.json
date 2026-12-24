@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "software-factory/agent-report.schema.json",
+  "title": "Relatorio estruturado de agente da Software Factory",
+  "description": "Todo agente termina com UM bloco JSON neste formato. Somente o chief-of-staff o registra (factory_ingest_report / factory.py ingest); o agente nunca grava evidencia por conta propria.",
+  "type": "object",
+  "required": ["role", "card"],
+  "additionalProperties": false,
+  "properties": {
+    "role": {"enum": ["architect", "frontend", "backend", "integrations", "qa", "security", "docs", "builder", "pr-review", "client-agent"]},
+    "card": {"type": "string", "pattern": "^FF-\\d{3}$"},
+    "summary": {"type": "string", "maxLength": 600, "description": "Ate 3 frases, sem adjetivo de marketing."},
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["check", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "check": {"type": "string", "minLength": 1},
+          "status": {"enum": ["PASS", "FAIL", "NOT_RUN"]},
+          "kind": {
+            "enum": ["read", "ci", "observed", "operator"],
+            "default": "read",
+            "description": "read = lido no codigo/diff; ci = resultado de CI observado (ref em URL); observed = execucao observada (ref em URL); operator = rodado por humano fora da Factory (nunca vira 'aceito')."
+          },
+          "ref": {"type": "string", "description": "PASS exige ref. kind ci/observed exige URL."},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "severity": {"enum": ["blocker", "high", "medium", "low", "info"]},
+          "where": {"type": "string", "description": "arquivo:linha"},
+          "text": {"type": "string"}
+        }
+      }
+    },
+    "files_changed": {"type": "array", "items": {"type": "string"}, "description": "So o builder. Conferido contra as fatias do card; fora do escopo vira FAIL 'escopo-do-builder'."},
+    "files_reviewed": {"type": "array", "items": {"type": "string"}, "description": "So o pr-review. Todo arquivo do diff revisado. Obrigatorio quando ha diff (informado pelo chamador ou derivado do git com review_diff_from_branch); o ingest recusa se nao cobrir todos os arquivos do diff."},
+    "slices": {"type": "array", "items": {"type": "string", "pattern": "^(frontend|backend|integrations|docs):.+"}, "description": "So o architect: dono:caminho[,caminho]."},
+    "not_verified": {"type": "array", "items": {"type": "string"}, "description": "Tudo que o agente NAO conseguiu ou NAO podia verificar."}
+  },
+  "examples": [
+    {
+      "role": "qa", "card": "FF-001", "summary": "Criterio coberto por leitura; nada executado.",
+      "checks": [
+        {"check": "criterio-fim-anterior-inicio-400", "status": "PASS", "kind": "read", "ref": "commit 924339d", "note": "orders.py:47-48 + teste"},
+        {"check": "product-tests", "status": "NOT_RUN", "note": "Factory nao executa suite; sem CI"}
+      ],
+      "findings": [{"severity": "low", "where": "tests/test_orders.py", "text": "entrada vazia sem teste"}],
+      "not_verified": ["execucao dos testes", "protecao da branch"]
+    }
+  ]
+}

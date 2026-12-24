@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "rules": [
+    {"id": "API-001", "glob": "src/api/**", "text": "Entrada validada no servidor: campos obrigatorios e tipos checados antes de uso; payload invalido responde 400 (verificavel no diff: ha checagem e resposta 400 para o novo campo/rota)."},
+    {"id": "API-002", "glob": "src/api/**", "text": "Datas: distinguir data so com dia de data com hora; periodo com fim anterior ao inicio responde 400 (verificavel no diff: comparacao fim<inicio e tratamento dos dois formatos)."},
+    {"id": "UI-001", "glob": "src/ui/**", "text": "Todo texto vindo da API ou do usuario e escapado antes de ir ao HTML (sem innerHTML com dado nao escapado; use textContent ou funcao de escape)."},
+    {"id": "TEST-001", "glob": "tests/**", "text": "Teste novo cobre caso que casa e caso que nao casa, sem depender de rede, relogio ou ordem de execucao."},
+    {"id": "SPEC-001", "glob": "docs/specs/**", "text": "Mudanca de spec segue docs/specs/templates/feature.md: criterios observaveis e verificaveis no diff."}
+  ]
+}

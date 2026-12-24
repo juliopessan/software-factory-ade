@@ -188,6 +188,16 @@ export default defineConfig({
       "apps/mobile/modules/t3-highlights/cpp/generated/**",
       "apps/mobile/modules/t3-highlights/nitrogen/generated/**",
       "*.icon/**",
+      // Software Factory files stay byte-identical to their source repository.
+      ".claude/agents/**",
+      ".claude/commands/**",
+      ".claude/hooks/**",
+      ".claude/settings.json",
+      ".cursor/hooks.json",
+      ".github/workflows/**",
+      ".mcp.json",
+      "docs/specs/**",
+      "factory/**",
     ],
     sortPackageJson: {},
     overrides: [

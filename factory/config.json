@@ -1,0 +1,7 @@
+{
+  "docs_after_qa": true,
+  "wiki_dir": "openwiki",
+  "review_diff_from_branch": false,
+  "base_branch": "origin/main",
+  "id_from_git": true
+}
