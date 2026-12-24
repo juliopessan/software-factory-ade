@@ -1,6 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off - a probe watcher tells when the board's own heard.
+import * as NodeFS from "node:fs";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { type FactoryBoard as Board, ProjectId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -286,6 +290,11 @@ it.effect("picks the evidence that counts for each check, as factory.py does", (
       });
       const fail = entry("FAIL", "qa", "qa");
       const chief = "chief-of-staff";
+      // Two spellings are one check only when factory.py's `slug` says so.
+      const spelled = (failed: string, passed: string, same: boolean) => ({
+        evidence: [entry("FAIL", "qa", "qa", failed), entry("PASS", chief, "qa", passed)],
+        current: [!same, true],
+      });
       const rows = [
         { evidence: [entry("PASS", "builder"), entry("PASS", "builder")], current: [false, true] },
         { evidence: [fail, entry("PASS", "builder", "qa")], current: [true, false] },
@@ -303,12 +312,20 @@ it.effect("picks the evidence that counts for each check, as factory.py does", (
         // Old records carry no column: they replace a failure only while still valid.
         { evidence: [fail, entry("PASS", "qa")], current: [false, true] },
         { evidence: [fail, entry("PASS", "qa")], qa_since: 2, current: [true, false] },
+        spelled("lınt", "lint", false),
+        spelled("maẞ", "MASS", true),
+        spelled("ΑΣ.Β", "ας-β", true),
+        spelled("Ꭰ", "ꭰ", true),
+        spelled("e\u0301-\u2163-\u00bd", "É IV 1 2", true),
+        spelled("a\u0345b", "aιb", true),
+        // A combining mark with no composed letter separates words, as in Python.
+        spelled("x\u0300y", "x-y", true),
       ];
       yield* writeCards(
         root,
         Object.fromEntries(
           rows.map(({ current: _, ...extra }, index) => {
-            const id = `FF-00${index + 1}`;
+            const id = `FF-${String(index + 1).padStart(3, "0")}`;
             return [`${id}.json`, card(id, extra)];
           }),
         ),
@@ -356,6 +373,72 @@ it.effect("retries after a read error that goes away", () => {
               }),
             )
           : real.readDirectory(directory, options),
+    }),
+  );
+});
+
+// Too few round trips can only let a reread slip by, never fail correct code.
+const ROUND_TRIPS = 10;
+
+/** Runs a change and waits until a watcher on `directory` reports `name`. */
+const heard = Effect.fn("test.heard")(function* <A, E, R>(
+  directory: string,
+  name: string,
+  change: Effect.Effect<A, E, R>,
+) {
+  const reported = yield* Deferred.make<void>();
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      NodeFS.watch(directory, (_event, seen) => {
+        if (seen === name) Deferred.doneUnsafe(reported, Effect.void);
+      }),
+    ),
+    (watcher) => Effect.sync(() => watcher.close()),
+  );
+  yield* change;
+  yield* Deferred.await(reported);
+  // Round trips through the file system let the board act on the same event.
+  const fs = yield* FileSystem.FileSystem;
+  yield* Effect.replicateEffect(fs.stat(directory), ROUND_TRIPS, { discard: true });
+}, Effect.scoped);
+
+// The watchers are real, but the grouping window only closes when the test clock moves.
+it.effect("does not reread for changes that cannot touch the cards", () => {
+  let reads = 0;
+  return withBoard(
+    (root) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* writeCards(root, cardFiles([1]));
+        const seen = yield* watchBoard;
+        assert.equal(ready(yield* Queue.take(seen)).cards[0]?.column, "backlog");
+
+        for (const [folder, name] of [
+          [root, "notes.txt"],
+          [path.join(root, "factory"), "trail.jsonl"],
+        ] as const) {
+          yield* heard(folder, name, fs.writeFileString(path.join(folder, name), "x"));
+          yield* TestClock.adjust("250 millis");
+        }
+
+        // Positive control: a card change is still read.
+        yield* heard(
+          directory,
+          "FF-001.json",
+          fs.writeFileString(path.join(directory, "FF-001.json"), card("FF-001", { column: "qa" })),
+        );
+        yield* TestClock.adjust("250 millis");
+        assert.equal(ready(yield* Queue.take(seen)).cards[0]?.column, "qa");
+        assert.equal(reads, 2);
+      }),
+    (real) => ({
+      ...real,
+      readDirectory: (directory, options) =>
+        Effect.suspend(() => {
+          reads += 1;
+          return real.readDirectory(directory, options);
+        }),
     }),
   );
 });

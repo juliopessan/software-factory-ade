@@ -104,7 +104,7 @@ describe("buildAttention", () => {
   );
 });
 
-it("reads a stale PASS as NOT_RUN and keeps a stale FAIL", () => {
+it("reads a stale PASS as NOT_RUN outside history and keeps a stale FAIL", () => {
   const evidence = {
     check: "tests",
     kind: "ci",
@@ -119,6 +119,10 @@ it("reads a stale PASS as NOT_RUN and keeps a stale FAIL", () => {
   expect(evidenceView({ ...evidence, status: "PASS" })).toEqual({
     status: "NOT_RUN",
     note: "vencida: refazer",
+  });
+  expect(evidenceView({ ...evidence, status: "PASS" }, true)).toEqual({
+    status: "PASS",
+    note: "vencida",
   });
   expect(evidenceView({ ...evidence, status: "FAIL" }).status).toBe("FAIL");
 });

@@ -136,15 +136,18 @@ export function groupByColumn(cards: ReadonlyArray<FactoryCard>) {
   }));
 }
 
-/** A stale PASS proves nothing about the current delivery, so it reads as NOT_RUN. */
-export function evidenceView(evidence: FactoryEvidence): {
+/** A stale PASS proves nothing now: it reads as NOT_RUN, except in history, which keeps the record. */
+export function evidenceView(
+  evidence: FactoryEvidence,
+  history = false,
+): {
   status: FactoryEvidence["status"];
   note: string;
 } {
   if (evidence.status === "PASS" && evidence.stale) {
     return {
-      status: "NOT_RUN",
-      note: ["vencida: refazer", evidence.note].filter(Boolean).join(" · "),
+      status: history ? "PASS" : "NOT_RUN",
+      note: [history ? "vencida" : "vencida: refazer", evidence.note].filter(Boolean).join(" · "),
     };
   }
   return { status: evidence.status, note: evidence.note };
