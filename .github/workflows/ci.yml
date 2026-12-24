@@ -134,7 +134,8 @@ jobs:
     # INFORMATIVO (nao e check obrigatorio): mostra se a Factory roda em macOS e Windows nativo
     needs: travas
     # PR: so Windows, e so quando a mudanca nao e so de produto. Manual e semanal: os dois. Push em main: nenhum.
-    if: ${{ always() && github.event_name != 'push' && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_cross_platform == 'false') }}
+    # !cancelled() e nao always(): com always() a execucao antiga ignora o cancelamento e segura a fila do CI novo
+    if: ${{ !cancelled() && github.event_name != 'push' && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_cross_platform == 'false') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     # so em PR: falha semanal ou manual precisa aparecer vermelha

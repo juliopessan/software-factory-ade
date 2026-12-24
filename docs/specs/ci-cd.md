@@ -17,7 +17,7 @@ Tres workflows em `.github/workflows/`. Nenhum deles mescla, aprova ou tira PR d
 - **Deriva da wiki**: se codigo/agentes/fabrica mudaram desde o `gitHead` de `openwiki/.last-update.json`, o `openwiki-update` entra em acao.
 - **Seguranca das saidas**: titulo e branch do PR sao entrada nao confiavel. Chegam por `env:` (nunca interpolados em `run:`) e so saem como valores de dominio fechado (card validado por regex, categorias fixas, booleanos). O `workflow-lint` impede regressao dessa regra.
 
-O job `cross-platform` (macOS e Windows) e **informativo** para o GitHub: fora dos checks obrigatorios, com `continue-on-error` so em PR (falha manual ou semanal aparece vermelha). A Factory nao o registra nem espera por ele; job que falhou com passos executados vira pendencia.
+O job `cross-platform` (macOS e Windows) e **informativo** para o GitHub: fora dos checks obrigatorios, com `continue-on-error` so em PR (falha manual ou semanal aparece vermelha). Um CI novo no mesmo PR cancela o que estiver rodando, para nao atrasar os checks obrigatorios. A Factory nao o registra nem espera por ele; job que falhou com passos executados vira pendencia.
 
 ## Checks para a protecao de branch (nomes exatos)
 

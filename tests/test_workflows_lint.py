@@ -116,10 +116,12 @@ class TestRealWorkflows(unittest.TestCase):
                 "&& needs.travas.outputs.{} == 'false') }}}}")
         line = lambda block, key: re.search(rf"(?m)^ +{key}: (.*)$", block).group(1)
         for name, condition in (("product-tests", "${{ always() && " + product_skip),
-                                ("cross-platform", "${{ always() && github.event_name != 'push' && "
+                                ("cross-platform", "${{ !cancelled() && github.event_name != 'push' && "
                                                    + skip.format("run_cross_platform"))):
             self.assertIn("needs: travas", job(name), name)
             self.assertEqual(line(job(name), "if"), condition, name)
+        # always() ignora cancel-in-progress: o informativo seguraria a fila dos checks obrigatorios
+        self.assertNotIn("always()", re.sub(r"#.*", "", job("cross-platform")))
         # a ausencia e conferida na base e no resultado: apagar os testes num PR nao dispensa
         for wf in ("ci.yml", "post-merge.yml"):
             self.assertIn("{ git ls-tree --name-only HEAD^1 tests/ && git ls-tree --name-only HEAD tests/; }", self.text[wf], wf)
