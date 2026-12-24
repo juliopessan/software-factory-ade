@@ -43,7 +43,7 @@ export function FactoryMascot() {
       className="block h-[90px] w-24 overflow-visible **:[transform-box:fill-box]"
       viewBox="0 0 16 15"
       shapeRendering="crispEdges"
-      data-gesture={gesture ?? undefined}
+      data-gesture={visible ? (gesture ?? undefined) : undefined}
       onAnimationEnd={handleAnimationEnd}
       onPointerEnter={() => {
         if (gesture === null && !reducedMotion && visible) setGesture("puff");

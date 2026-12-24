@@ -457,6 +457,13 @@
         height: 144px;
       }
 
+      @media (forced-colors: active) {
+        #boot-mark {
+          color: CanvasText;
+          forced-color-adjust: none;
+        }
+      }
+
       #boot-mark i {
         position: absolute;
         left: calc(var(--x) * var(--boot-unit));

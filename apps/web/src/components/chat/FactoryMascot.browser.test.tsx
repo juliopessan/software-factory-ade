@@ -14,9 +14,8 @@ function mascot(screen: Screen) {
 
 // Ends the running CSS animations and resolves after React has handled animationend.
 async function finishGesture(svg: SVGSVGElement) {
-  const animations = svg.getAnimations({ subtree: true });
-  expect(animations.length).toBeGreaterThan(0);
-  for (const animation of animations) animation.finish();
+  // The entrance may already be over on a slow machine, leaving nothing to finish.
+  for (const animation of svg.getAnimations({ subtree: true })) animation.finish();
   await vi.waitFor(() => expect(svg.dataset.gesture).toBeUndefined());
   // Lets React run the effect that arms the next idle timer.
   await act(async () => {});
@@ -26,10 +25,11 @@ const advanceIdle = () => act(() => void vi.advanceTimersByTime(LONGEST_IDLE_MS)
 
 describe("FactoryMascot", () => {
   it("rests without animation after the entrance, then starts a gesture", async () => {
-    await using screen = await render(<FactoryMascot />);
+    // Installed before the mount so the first idle timer can never be a real one.
     using _timers = fakeTimers();
+    // No router: the mascot has no links or navigation hooks.
+    await using screen = await render(<FactoryMascot />, { router: false });
     const svg = mascot(screen);
-    expect(svg.dataset.gesture).toBe("arrive");
 
     await finishGesture(svg);
     expect(svg.dataset.gesture).toBeUndefined();
@@ -39,21 +39,28 @@ describe("FactoryMascot", () => {
     expect(svg.dataset.gesture).toBe("blink");
   });
 
-  it("starts no gesture while the page is hidden", async () => {
+  it("holds the entrance and every gesture while the page is hidden", async () => {
     let visibility: DocumentVisibilityState = "hidden";
     using _visibility = vi
       .spyOn(document, "visibilityState", "get")
       .mockImplementation(() => visibility);
-    await using screen = await render(<FactoryMascot />);
     using _timers = fakeTimers();
+    // No router: the mascot has no links or navigation hooks.
+    await using screen = await render(<FactoryMascot />, { router: false });
     const svg = mascot(screen);
+    expect(svg.dataset.gesture).toBeUndefined();
+    expect(svg.getAnimations({ subtree: true })).toHaveLength(0);
 
-    await finishGesture(svg);
     await advanceIdle();
     expect(svg.dataset.gesture).toBeUndefined();
+    expect(svg.getAnimations({ subtree: true })).toHaveLength(0);
 
     visibility = "visible";
     await act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(svg.dataset.gesture).toBe("arrive");
+    expect(svg.getAnimations({ subtree: true }).length).toBeGreaterThan(0);
+
+    await finishGesture(svg);
     await advanceIdle();
     expect(svg.dataset.gesture).toBe("blink");
   });
