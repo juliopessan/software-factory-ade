@@ -2,7 +2,12 @@ import type { FactoryCard } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { factoryCard } from "./factoryBoard.fixtures";
-import { buildAttention, evidenceView, factoryViewState } from "./factoryBoard.logic";
+import {
+  buildAttention,
+  evidenceView,
+  factoryViewState,
+  pullRequestUrl,
+} from "./factoryBoard.logic";
 
 const delivery = (kind: string, url: string, current = true) => ({
   kind,
@@ -14,7 +19,7 @@ const delivery = (kind: string, url: string, current = true) => ({
 const merge = (
   id: string,
   overrides: Partial<FactoryCard> = {},
-  url = `https://github.com/o/r/pull/${id}`,
+  url = `https://github.com/o/r/pull/${Number(id.slice(3))}`,
 ) =>
   factoryCard({
     id,
@@ -30,32 +35,33 @@ describe("buildAttention", () => {
       state: "ready",
       cards: [
         factoryCard({
-          id: "FF-1",
+          id: "FF-001",
           column: "done",
           followups: [
             { n: 1, text: "feita", status: "done" },
             { n: 2, text: "aberta", status: "open" },
           ],
         }),
-        factoryCard({ id: "FF-2", column: "blocked", blockedReason: "limite" }),
-        merge("3"),
-        merge("4", { deliveries: [delivery("draft-pr", "http://github.com/o/r/pull/4")] }),
+        factoryCard({ id: "FF-002", column: "blocked", blockedReason: "limite" }),
+        merge("FF-003"),
+        merge("FF-004", { deliveries: [delivery("draft-pr", "http://github.com/o/r/pull/4")] }),
       ],
       unreadable: [{ fileName: "FF-9.json", reason: "invalid-json" }],
+      omitted: 0,
     });
 
     expect(items.map((item) => item.key)).toEqual([
-      "merge:3",
-      "merge:4",
-      "blocked:FF-2",
-      "followup:FF-1:2",
+      "merge:FF-003",
+      "merge:FF-004",
+      "blocked:FF-002",
+      "followup:FF-001:2",
       "unreadable:FF-9.json",
     ]);
     expect(items[0]).toMatchObject({ url: "https://github.com/o/r/pull/3" });
-    expect(items[1]).toMatchObject({ url: null });
-    expect(items[2]).toMatchObject({ prompt: expect.stringMatching(/FF-2.*"limite"/) });
+    expect(items[1]).toMatchObject({ url: null, address: "http://github.com/o/r/pull/4" });
+    expect(items[2]).toMatchObject({ prompt: expect.stringMatching(/FF-002.*"limite"/) });
     expect(items[3]).toMatchObject({
-      command: "python3 factory/factory.py followup FF-1 --done 2 --by <seu-login>",
+      command: "python3 factory/factory.py followup FF-001 --done 2 --by <seu-login>",
     });
   });
 
@@ -63,34 +69,39 @@ describe("buildAttention", () => {
     const items = buildAttention({
       state: "ready",
       cards: [
-        merge("1", { column: "qa" }),
-        merge("2", {
+        merge("FF-001", { column: "qa" }),
+        merge("FF-002", {
           gates: { implementation: "approved", merge: "approved", release: "pending" },
         }),
-        merge("3", { deliveries: [delivery("pr", "https://x.test/1", false)] }),
-        merge("4", { deliveries: [delivery("branch", "https://x.test/1")] }),
-        merge("5", { deliveries: [] }),
+        merge("FF-003", { deliveries: [delivery("pr", "https://x.test/1", false)] }),
+        merge("FF-004", { deliveries: [delivery("branch", "https://x.test/1")] }),
+        merge("FF-005", { deliveries: [] }),
         factoryCard({
           gates: { implementation: "suspended", merge: "pending", release: "pending" },
         }),
       ],
       unreadable: [],
+      omitted: 0,
     });
 
     expect(items).toEqual([]);
   });
 
-  it("gives no shell command for an id that is not a plain name", () => {
-    const [item] = buildAttention({
-      state: "ready",
-      cards: [
-        factoryCard({ id: "FF-1; rm -rf ~", followups: [{ n: 1, text: "x", status: "open" }] }),
-      ],
-      unreadable: [],
-    });
+  it.each(["FF-001; rm -rf ~", "FF-1", "ff-001", "FF-001\n", "X-001"])(
+    "gives no text to paste for the id %j",
+    (id) => {
+      const items = buildAttention({
+        state: "ready",
+        cards: [
+          factoryCard({ id, column: "blocked", followups: [{ n: 1, text: "x", status: "open" }] }),
+        ],
+        unreadable: [],
+        omitted: 0,
+      });
 
-    expect(item).toMatchObject({ command: null });
-  });
+      expect(items).toMatchObject([{ prompt: null }, { command: null }]);
+    },
+  );
 });
 
 it("reads a stale PASS as NOT_RUN and keeps a stale FAIL", () => {
@@ -102,6 +113,7 @@ it("reads a stale PASS as NOT_RUN and keeps a stale FAIL", () => {
     by: "qa",
     ts: "",
     stale: true,
+    current: true,
   };
 
   expect(evidenceView({ ...evidence, status: "PASS" })).toEqual({
@@ -117,4 +129,52 @@ it("never keeps loading once the subscription failed or the environment is away"
   expect(factoryViewState(input).kind).toBe("loading");
   expect(factoryViewState({ ...input, error: "Unknown request tag" }).kind).toBe("error");
   expect(factoryViewState({ ...input, connected: false }).kind).toBe("disconnected");
+});
+
+it.each([
+  ["https://github.com/o/r/pull/1", true],
+  ["https://github.com/my-org/re.po_1/pull/42/", true],
+  ["http://github.com/o/r/pull/1", false],
+  ["https://github.com.evil.test/o/r/pull/1", false],
+  ["https://evil.test/github.com/o/r/pull/1", false],
+  ["https://user@github.com/o/r/pull/1", false],
+  ["https://github.com/o/../pull/1", false],
+  ["https://github.com/o/./pull/1", false],
+  ["https://github.com/o/r/pull/0", false],
+  ["https://github.com/o/r/pull/1/files", false],
+  ["https://github.com/o/r/pull/1?x=1", false],
+  ["https://github.com/o/r/issues/1", false],
+  ["javascript:alert(1)", false],
+])("links %s as a pull request: %s", (url, linked) => {
+  expect(pullRequestUrl(url)).toBe(linked ? url : null);
+});
+
+it("warns that shown data may be outdated while the environment is away", () => {
+  const input = { hasProject: true, error: null, connected: false };
+
+  for (const board of [
+    { state: "ready", cards: [], unreadable: [], omitted: 0 },
+    { state: "absent" },
+    { state: "error", reason: "read-failed" },
+  ] as const) {
+    expect(factoryViewState({ ...input, board })).toMatchObject({ offline: true });
+    expect(factoryViewState({ ...input, board, connected: true })).toMatchObject({
+      offline: false,
+    });
+  }
+});
+
+it("tells a board the server keeps retrying from a failed subscription", () => {
+  const input = {
+    hasProject: true,
+    board: { state: "error", reason: "path-refused" },
+    error: null,
+    connected: true,
+  } as const;
+
+  expect(factoryViewState(input)).toMatchObject({ kind: "error", retrying: true });
+  expect(factoryViewState({ ...input, error: "boom" })).toMatchObject({
+    kind: "error",
+    retrying: false,
+  });
 });

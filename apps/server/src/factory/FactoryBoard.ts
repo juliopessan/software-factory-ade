@@ -13,7 +13,6 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -26,9 +25,13 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { readThemeFileGuarded as readFileGuarded } from "../environmentTheme.ts";
-import * as ProjectService from "../project/ProjectService.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 
 const MAX_CARD_BYTES = 1024 * 1024;
+const MAX_CARD_FILES = 500;
+const MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+// Same as CARD_ID_RE in factory/factory.py.
+const CARD_FILE_NAME = /^FF-\d{3,}\.json$/;
 
 // Mirrors `effective()` in factory/factory.py.
 const VERIFIER_ROLES = new Set(["qa", "security", "client-agent", "pr-review"]);
@@ -59,6 +62,7 @@ const CardFile = Schema.Struct({
         note: Text,
         ref: Text,
         ts: Text,
+        column: NullableText,
       }),
     ),
   ),
@@ -80,18 +84,56 @@ const CardFile = Schema.Struct({
 const decodeJson = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const decodeCard = Schema.decodeUnknownExit(CardFile);
 
-const isProductTest = (check: string) => {
-  const key = check
+// toUpperCase first approximates Python's casefold (ß -> ss).
+const checkKey = (check: string) =>
+  check
     .normalize("NFKC")
+    .toUpperCase()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-");
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/g, "");
+
+const isProductTest = (check: string) => {
+  const key = checkKey(check);
   return key.includes("product") && key.includes("test");
+};
+
+type EvidenceEntry = NonNullable<(typeof CardFile.Type)["evidence"]>[number];
+
+/** The evidence that counts for each check, as `effective()` picks it. */
+const currentIndexes = (
+  evidence: ReadonlyArray<EvidenceEntry>,
+  expired: (entry: EvidenceEntry, index: number) => boolean,
+) => {
+  const latest = new Map<string, number>();
+  evidence.forEach((entry, index) => {
+    const key = checkKey(entry.check);
+    const previous = evidence[latest.get(key) ?? -1];
+    if (previous?.status === "FAIL") {
+      const chief = entry.by === "chief-of-staff";
+      if (!chief && (entry.by !== previous.by || entry.status === "NOT_RUN")) return;
+      // A verification recorded outside qa/review never saw the delivered code.
+      const verifier = isProductTest(entry.check) || VERIFIER_ROLES.has(entry.by);
+      const seenInQa = entry.column === "qa" || entry.column === "review";
+      const unproven = entry.column != null || expired(entry, index);
+      if (entry.status !== "FAIL" && verifier && !seenInQa && unproven) return;
+    }
+    latest.set(key, index);
+  });
+  return new Set(latest.values());
 };
 
 const toCard = (file: typeof CardFile.Type): FactoryCard => {
   const evidenceSince = file.evidence_since ?? 0;
   const qaSince = file.qa_since ?? 0;
   const deliverySince = file.delivery_since ?? 0;
+  const expired = (entry: EvidenceEntry, index: number) => {
+    const product = isProductTest(entry.check);
+    const previousRound = index < evidenceSince && (entry.by !== "integrations" || product);
+    const beforeQa = index < qaSince && (product || VERIFIER_ROLES.has(entry.by));
+    return previousRound || beforeQa;
+  };
+  const current = currentIndexes(file.evidence ?? [], expired);
   return {
     id: file.id,
     title: file.title,
@@ -104,21 +146,17 @@ const toCard = (file: typeof CardFile.Type): FactoryCard => {
       merge: file.gates?.merge ?? "pending",
       release: file.gates?.release ?? "pending",
     },
-    evidence: (file.evidence ?? []).map((entry, index) => {
-      const product = isProductTest(entry.check);
-      const previousRound = index < evidenceSince && (entry.by !== "integrations" || product);
-      const beforeQa = index < qaSince && (product || VERIFIER_ROLES.has(entry.by));
-      return {
-        check: entry.check,
-        kind: entry.kind ?? "read",
-        note: entry.note ?? "",
-        ref: entry.ref ?? "",
-        by: entry.by,
-        ts: entry.ts ?? "",
-        status: entry.status,
-        stale: entry.status === "PASS" && (previousRound || beforeQa),
-      };
-    }),
+    evidence: (file.evidence ?? []).map((entry, index) => ({
+      check: entry.check,
+      kind: entry.kind ?? "read",
+      note: entry.note ?? "",
+      ref: entry.ref ?? "",
+      by: entry.by,
+      ts: entry.ts ?? "",
+      status: entry.status,
+      stale: entry.status === "PASS" && expired(entry, index),
+      current: current.has(index),
+    })),
     deliveries: (file.delivery ?? []).map((entry, index) => ({
       kind: entry.kind,
       url: entry.url,
@@ -144,6 +182,7 @@ const readCard = (filePath: string, fileName: string): FactoryCard | FactoryUnre
   if (Exit.isFailure(json)) return { fileName, reason: "invalid-json" };
   const card = decodeCard(json.value);
   if (Exit.isFailure(card)) return { fileName, reason: "invalid-card" };
+  if (`${card.value.id}.json` !== fileName) return { fileName, reason: "invalid-id" };
   return toCard(card.value);
 };
 
@@ -155,15 +194,51 @@ const isDirectory = (directory: string) => {
   }
 };
 
-/** The cards folder, or its closest real ancestor inside the root. Symlinks are not followed. */
-const nearestDirectory = (path: Path.Path, root: string) => {
-  let directory = root;
-  for (const segment of ["factory", "cards"]) {
-    const next = path.join(directory, segment);
-    if (!isDirectory(next)) break;
-    directory = next;
+/** Bytes a read would cost; 0 for what `readCard` refuses without reading. */
+const readCost = (filePath: string) => {
+  try {
+    const info = NodeFS.lstatSync(filePath);
+    return info.isFile() && info.size <= MAX_CARD_BYTES ? info.size : 0;
+  } catch {
+    return 0;
   }
-  return directory;
+};
+
+const cardNumber = (fileName: string) => Number(fileName.slice(3, -".json".length));
+
+/** Reads newest first, so the limits leave out the oldest cards. */
+const readCards = (path: Path.Path, directory: string, entries: ReadonlyArray<string>): Board => {
+  const files = entries.filter((name) => name.endsWith(".json"));
+  const ordered = [
+    ...files
+      .filter((name) => CARD_FILE_NAME.test(name))
+      .toSorted((a, b) => cardNumber(b) - cardNumber(a)),
+    ...files.filter((name) => !CARD_FILE_NAME.test(name)).toSorted(),
+  ];
+  const cards: Array<FactoryCard> = [];
+  const unreadable: Array<FactoryUnreadableCard> = [];
+  let taken = 0;
+  let bytes = 0;
+  for (const fileName of ordered.slice(0, MAX_CARD_FILES)) {
+    if (!CARD_FILE_NAME.test(fileName)) {
+      unreadable.push({ fileName, reason: "invalid-id" });
+    } else {
+      const filePath = path.join(directory, fileName);
+      const cost = readCost(filePath);
+      if (bytes + cost > MAX_TOTAL_BYTES) break;
+      bytes += cost;
+      const card = readCard(filePath, fileName);
+      if ("reason" in card) unreadable.push(card);
+      else cards.push(card);
+    }
+    taken += 1;
+  }
+  return {
+    state: "ready",
+    cards: cards.toReversed(),
+    unreadable: unreadable.toSorted((a, b) => (a.fileName < b.fileName ? -1 : 1)),
+    omitted: ordered.length - taken,
+  };
 };
 
 export class FactoryBoard extends Context.Service<
@@ -175,7 +250,8 @@ export class FactoryBoard extends Context.Service<
 >()("t3/factory/FactoryBoard") {}
 
 const make = Effect.gen(function* () {
-  const projects = yield* ProjectService.ProjectService;
+  // The bare registry row: ProjectService would enrich it, which starts git.
+  const projects = yield* ProjectStore.ProjectStoreV2;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -194,38 +270,25 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const readBoard = Effect.fn("FactoryBoard.read")(function* (workspaceRoot: string) {
+  const readBoard = Effect.fn("FactoryBoard.read")(function* (root: Option.Option<string>) {
     const absent: Board = { state: "absent" };
-    const root = yield* found(fs.realPath(workspaceRoot));
     if (Option.isNone(root)) return absent;
     const directory = path.join(root.value, "factory", "cards");
     const real = yield* found(fs.realPath(directory));
     if (Option.isNone(real)) return absent;
     if (real.value !== directory) {
-      return yield* new FactoryBoardError({
-        reason: "path-refused",
-        message: "factory/cards resolves outside its place in the project.",
-      });
+      const refused: Board = { state: "error", reason: "path-refused" };
+      return refused;
     }
     const entries = yield* found(fs.readDirectory(directory));
     if (Option.isNone(entries)) return absent;
-
-    const cards: Array<FactoryCard> = [];
-    const unreadable: Array<FactoryUnreadableCard> = [];
-    for (const fileName of entries.value.toSorted()) {
-      if (!fileName.endsWith(".json")) continue;
-      const card = readCard(path.join(directory, fileName), fileName);
-      if ("reason" in card) unreadable.push(card);
-      else cards.push(card);
-    }
-    const board: Board = { state: "ready", cards, unreadable };
-    return board;
+    return readCards(path, directory, entries.value);
   });
 
   const stream: FactoryBoard["Service"]["stream"] = (projectId) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const project = yield* projects.getById(projectId).pipe(Effect.mapError(readFailed));
+        const project = yield* projects.get(projectId).pipe(Effect.mapError(readFailed));
         if (Option.isNone(project)) {
           return yield* new FactoryBoardError({
             reason: "project-not-found",
@@ -233,46 +296,61 @@ const make = Effect.gen(function* () {
           });
         }
         const { workspaceRoot } = project.value;
-        const root = yield* found(fs.realPath(workspaceRoot));
         const changes = yield* Queue.sliding<void>(1);
         const signal = () => {
           Queue.offerUnsafe(changes, undefined);
         };
-        let watcher: NodeFS.FSWatcher | undefined;
-        yield* Effect.addFinalizer(() => Effect.sync(() => watcher?.close()));
+        let watchers: Array<NodeFS.FSWatcher> = [];
+        let settled = false;
+        const close = () => {
+          for (const watcher of watchers) watcher.close();
+          watchers = [];
+        };
+        yield* Effect.addFinalizer(() => Effect.sync(close));
 
-        // Re-installed before every read: a folder that was created or replaced is picked up,
-        // and no change can fall between the read and the watch.
-        const watch = Effect.try({
-          try: () => {
-            if (Option.isNone(root)) return;
-            for (;;) {
-              const directory = nearestDirectory(path, root.value);
-              try {
-                const next = NodeFS.watch(directory, signal).on("error", signal);
-                watcher?.close();
-                watcher = next;
-              } catch (error) {
-                // Removed between the look and the watch: look again.
-                if (nearestDirectory(path, root.value) !== directory) continue;
-                throw error;
-              }
-              // A deeper folder may have appeared while the watch was being installed.
-              if (nearestDirectory(path, root.value) === directory) return;
+        // Parents first: a folder that appears meanwhile signals through its parent.
+        // False when something could not be watched and only a retry will notice changes.
+        const watch = (root: string) => {
+          const next: Array<NodeFS.FSWatcher> = [];
+          let complete = true;
+          try {
+            for (const directory of [
+              root,
+              path.join(root, "factory"),
+              path.join(root, "factory", "cards"),
+            ]) {
+              if (!isDirectory(directory)) break;
+              next.push(NodeFS.watch(directory, signal).on("error", signal));
             }
-          },
-          catch: readFailed,
-        });
-        const refresh = watch.pipe(Effect.andThen(readBoard(workspaceRoot)));
+          } catch {
+            complete = false;
+          }
+          close();
+          watchers = next;
+          return complete && next.length > 0;
+        };
 
-        return Stream.concat(
-          Stream.fromEffect(refresh),
-          Stream.fromQueue(changes).pipe(
-            // A save emits several events, and fs.watch can fire before content is flushed.
-            Stream.debounce(Duration.millis(100)),
-            Stream.mapEffect(() => refresh),
-          ),
-        ).pipe(Stream.changes);
+        // Watchers are re-installed before every read, so no change falls between the two.
+        const refresh = Effect.gen(function* () {
+          settled = false;
+          const root = yield* found(fs.realPath(workspaceRoot));
+          let watching = false;
+          if (Option.isSome(root)) watching = watch(root.value);
+          else close();
+          const board = yield* readBoard(root);
+          settled = watching && board.state !== "error";
+          return board;
+        }).pipe(Effect.orElseSucceed((): Board => ({ state: "error", reason: "read-failed" })));
+
+        return Stream.merge(
+          // The first tick is immediate; later ones retry what the watchers cannot signal.
+          Stream.tick("2 seconds").pipe(Stream.filter(() => !settled)),
+          // Counted from the first event, so constant writes cannot postpone the read.
+          Stream.fromQueue(changes).pipe(Stream.groupedWithin(1024, "250 millis")),
+        ).pipe(
+          Stream.mapEffect(() => refresh),
+          Stream.changes,
+        );
       }),
     );
 

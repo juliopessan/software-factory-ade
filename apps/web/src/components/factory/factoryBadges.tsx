@@ -48,11 +48,18 @@ const EVIDENCE_STATES = {
   NOT_RUN: { variant: "outline", Icon: CircleDashedIcon },
 } as const;
 
-export function EvidenceBadge({ status }: { status: keyof typeof EVIDENCE_STATES }) {
+/** History proves nothing about the delivery, so it gets neither color nor icon. */
+export function EvidenceBadge({
+  status,
+  history = false,
+}: {
+  status: keyof typeof EVIDENCE_STATES;
+  history?: boolean;
+}) {
   const { variant, Icon } = EVIDENCE_STATES[status];
   return (
-    <Badge variant={variant} size="sm">
-      <Icon aria-hidden />
+    <Badge variant={history ? "outline" : variant} size="sm">
+      {history ? null : <Icon aria-hidden />}
       {status}
     </Badge>
   );

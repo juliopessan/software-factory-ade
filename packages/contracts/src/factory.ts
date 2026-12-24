@@ -29,6 +29,8 @@ export const FactoryEvidence = Schema.Struct({
   /** The status as recorded; `stale` says it no longer proves the current code. */
   status: FactoryEvidenceStatus,
   stale: Schema.Boolean,
+  /** The entry that counts for its check, by `effective()` in factory.py; the rest is history. */
+  current: Schema.Boolean,
 });
 export type FactoryEvidence = typeof FactoryEvidence.Type;
 
@@ -72,16 +74,23 @@ export type FactoryCard = typeof FactoryCard.Type;
 
 export const FactoryUnreadableCard = Schema.Struct({
   fileName: Schema.String,
-  reason: Schema.Literals(["invalid-json", "invalid-card", "not-allowed"]),
+  reason: Schema.Literals(["invalid-json", "invalid-card", "invalid-id", "not-allowed"]),
 });
 export type FactoryUnreadableCard = typeof FactoryUnreadableCard.Type;
 
 export const FactoryBoard = Schema.Union([
   Schema.Struct({ state: Schema.Literal("absent") }),
+  /** Recoverable: the subscription stays open and emits again once the board can be read. */
+  Schema.Struct({
+    state: Schema.Literal("error"),
+    reason: Schema.Literals(["path-refused", "read-failed"]),
+  }),
   Schema.Struct({
     state: Schema.Literal("ready"),
     cards: Schema.Array(FactoryCard),
     unreadable: Schema.Array(FactoryUnreadableCard),
+    /** Card files left unread because the board passed the read limits. */
+    omitted: Schema.Int,
   }),
 ]);
 export type FactoryBoard = typeof FactoryBoard.Type;
@@ -94,7 +103,7 @@ export type FactoryBoardSubscribeInput = typeof FactoryBoardSubscribeInput.Type;
 export class FactoryBoardError extends Schema.TaggedError<FactoryBoardError>()(
   "FactoryBoardError",
   {
-    reason: Schema.Literals(["project-not-found", "path-refused", "read-failed"]),
+    reason: Schema.Literals(["project-not-found", "read-failed"]),
     message: Schema.String,
   },
 ) {}

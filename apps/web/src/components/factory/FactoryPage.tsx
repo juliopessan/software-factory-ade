@@ -83,6 +83,11 @@ export function FactoryPage() {
         </WorkspacePageHeader>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <WorkspacePageContainer width="expanded">
+            {"offline" in state && state.offline ? (
+              <p role="status" className="rounded-lg border p-3 text-sm">
+                Sem conexão com o ambiente. Os dados abaixo podem estar desatualizados.
+              </p>
+            ) : null}
             <FactoryContent key={selected?.key} state={state} onRetry={query.refresh} />
           </WorkspacePageContainer>
         </div>
@@ -111,7 +116,13 @@ function FactoryContent({ state, onRetry }: { state: FactoryViewState; onRetry: 
         </Message>
       );
     case "error":
-      return <ErrorNotice message={state.message} onRetry={onRetry} />;
+      return state.retrying ? (
+        <p role="alert" className="rounded-lg border p-3 text-sm wrap-anywhere">
+          Não foi possível ler o quadro: {state.message} A tela tenta de novo sozinha.
+        </p>
+      ) : (
+        <ErrorNotice message={state.message} onRetry={onRetry} />
+      );
     case "ready":
       return (
         <>

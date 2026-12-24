@@ -14,3 +14,4 @@ Good to know:
 - The page is read-only. Approve, unblock, and close follow-ups through the Factory, and merge on
   GitHub.
 - After you merge a pull request, its item stays until the Factory records the merge.
+- Very large boards show only the newest cards, and the page says how many card files were left out.
