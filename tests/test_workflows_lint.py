@@ -143,6 +143,7 @@ class TestRealWorkflows(unittest.TestCase):
     def test_product_job_runs_the_three_suites_and_cannot_be_greened(self):
         job = re.search(r"(?ms)^  product-tests:\n(.*?)(?=^  \S|\Z)", self.text["ci.yml"]).group(1)
         code = re.sub(r"(?m)^\s*#.*\n", "", job)
+        self.assertRegex(code, r"(?m)^    runs-on: ubuntu-24\.04$")
         suites = {}
         for step in re.split(r"(?m)^      - ", code)[1:]:
             m = re.search(r"(?m)^        run: (vp test .*)$", step)

@@ -92,7 +92,8 @@ jobs:
     # "pulado" conta como aprovado em checks obrigatorios, entao so dispensa PR so de docs/wiki, com a identificacao
     # OK e 'false' explicito. Identificacao falha ou output vazio = roda.
     if: ${{ always() && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_product_tests == 'false') }}
-    runs-on: ubuntu-latest
+    # imagem fixa: o Playwright de apps/web (1.60.0) nao tem Chromium para o ubuntu-26.04 do ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -106,7 +107,10 @@ jobs:
       # o projeto `browser` de apps/web roda em Chromium headless, na versao do playwright instalado
       - name: Versao do Playwright
         id: playwright_version
-        run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+        # atribuicao separada: falha do node dentro do echo seria engolida
+        run: |
+          version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Cache do Chromium
         id: chromium_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
