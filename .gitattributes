@@ -7,3 +7,10 @@
 packages/source-control-github/schema/** linguist-generated
 apps/server/schema/** linguist-generated
 **/*.graphql.ts linguist-generated
+# Software Factory: shell, hooks Python, JSON e YAML quebram com CRLF no checkout do Windows
+*.sh text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.yml text eol=lf
+*.md text eol=lf

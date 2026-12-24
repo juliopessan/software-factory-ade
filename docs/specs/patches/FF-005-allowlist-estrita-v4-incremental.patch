@@ -1,0 +1,102 @@
+diff --git a/.claude/hooks/bash_guard.py b/.claude/hooks/bash_guard.py
+index 30042b0..7b4a72f 100644
+--- a/.claude/hooks/bash_guard.py
++++ b/.claude/hooks/bash_guard.py
+@@ -641,7 +641,9 @@ def _check_path(a, ctx, role):
+         import glob as _glob
+         base = str(ctx.cwd or PROJECT)
+         pat = a if os.path.isabs(a) else os.path.join(base, a)
+-        head = re.split(r"[*?\[]", pat, maxsplit=1)[0]
++        head, tail = (re.split(r"[*?\[]", pat, maxsplit=1) + [""])[:2]
++        if ".." in tail.replace("\\", "/").split("/"):
++            strict_fail(f"'..' depois de glob nao e permitido (o padrao pode apontar para fora): {a}", role)
+         for p in [os.path.dirname(head) or "/"] + _glob.glob(pat):
+             _check_path_one(p, a, ctx, role)
+         return
+@@ -657,6 +659,8 @@ def _check_path_one(a, shown, ctx, role):
+             strict_fail(f"leitura fora das raizes de trabalho (projeto, ../wt, /tmp): {shown}", role)
+         if _is_tmp_listing(real):
+             strict_fail(f"listar {shown} nao e permitido (so arquivos nomeados em /tmp)", role)
++        if SENSITIVE_READ_RE.search(real.replace(os.sep, "/")):
++            strict_fail(f"leitura de arquivo sensivel (.env, chaves, credenciais): {shown}", role)
+ 
+ 
+ def reader_check(name, args, ctx, role):
+@@ -785,8 +789,15 @@ def strict_check(segs, ctx, text):
+     role = ctx.role
+     if "$(" in text or "`" in text:
+         strict_fail("substituicao de comando ($(...) ou crase) nao e permitida", role)
+-    if "$'" in text or '$"' in text:
+-        strict_fail("aspas $'...' e $\"...\" nao sao permitidas no estrito: o guard nao modela os escapes delas", role)
++    free = _unquoted(text)
++    for k in free:
++        if text[k] == "$" and text[k + 1:k + 2] in ("'", '"'):
++            strict_fail("aspas $'...' e $\"...\" nao sao permitidas no estrito: o guard nao modela os escapes delas", role)
++    # expansao de chaves ({a,b} ou {a..b}) so existe FORA de aspas; o bash a expande e o guard veria o texto literal
++    masked = "".join(c if i in free else " " for i, c in enumerate(text))
++    if re.search(r"\{[^{}\s]*(,|\.\.)[^{}\s]*\}", masked):
++        strict_fail("expansao de chaves {a,b} / {a..b} nao e permitida no estrito: o guard checaria o texto literal, "
++                    "nao os caminhos que o bash vai expandir", role)
+     can_tmp = role in ("pr-review", "integrations")
+     cd_seen = any(s["argv"] and posixpath.basename(s["argv"][0]) in ("cd", "pushd", "popd") for s in segs)
+     for seg in segs:
+diff --git a/tests/test_strict_allowlist_v4.py b/tests/test_strict_allowlist_v4.py
+new file mode 100644
+index 0000000..d20ac03
+--- /dev/null
++++ b/tests/test_strict_allowlist_v4.py
+@@ -0,0 +1,54 @@
++"""FF-005 v4: expansao de chaves, filtro sensivel nos caminhos expandidos, '$'' so fora de aspas, glob com '..'."""
++import json
++import os
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++HOOK = ROOT / ".claude" / "hooks" / "bash_guard.py"
++
++
++def guard(cmd, role="qa"):
++    env = {**os.environ, "FACTORY_HOME": str(ROOT / "factory"), "CLAUDE_PROJECT_DIR": str(ROOT)}
++    env.pop("FACTORY_BASH_MODE", None)
++    payload = {"tool_input": {"command": cmd}, "cwd": str(ROOT).replace("\\", "/"),
++               "agent_id": "a", "agent_type": role}
++    return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), capture_output=True,
++                          text=True, env=env, timeout=60).returncode
++
++
++class V4Fixes(unittest.TestCase):
++    def test_brace_expansion_denied(self):
++        for c in ("cat {/etc/shadow,README.md}", "ls {/tmp,docs}", "grep -r x {/root,src}", "cat {.env,README.md}",
++                  "cat README.md{,.bak}", "cat file{1..3}"):
++            self.assertEqual(guard(c), 2, c)
++
++    def test_quoted_braces_and_legit_braces_allowed(self):
++        for c in ("grep -n 'a{2,3}' README.md", "jq '{a: .b}' /tmp/x.json", "grep -E \"x{1,2}\" README.md",
++                  "gh api repos/{owner}/{repo}/pulls"):
++            self.assertEqual(guard(c, "pr-review" if c.startswith("gh") else "qa"), 0, c)
++
++    def test_dollar_quote_only_outside_quotes(self):
++        self.assertEqual(guard("grep -n 'foo$' README.md"), 0)
++        self.assertEqual(guard('grep "x$" README.md'), 0)
++        self.assertEqual(guard("echo $'x'"), 2)
++        self.assertEqual(guard('echo $"x"'), 2)
++
++    def test_glob_cannot_read_sensitive_files(self):
++        with tempfile.TemporaryDirectory(dir=ROOT) as d:
++            (Path(d) / ".env").write_text("TOKEN=x\n")
++            (Path(d) / "k.pem").write_text("x\n")
++            rel = os.path.relpath(d, ROOT).replace(os.sep, "/")
++            for c in (f"cat {rel}/.en?", f"cat {rel}/.e*", f"cat {rel}/*.pe[m]"):
++                self.assertEqual(guard(c), 2, c)
++
++    def test_dotdot_after_glob_denied(self):
++        self.assertEqual(guard("cat /tmp/x*/../../etc/passwd"), 2)
++        self.assertEqual(guard("cat docs/*/../../README.md"), 2)
++
++
++if __name__ == "__main__":
++    unittest.main()

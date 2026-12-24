@@ -1,0 +1,396 @@
+{
+  "_doc": "FF-005: por comando de leitura, o conjunto FECHADO de opcoes do modo estrito. 'opts' = permitidas; 'val' = as que consomem o proximo argumento; 'max_pos' = maximo de posicionais; 'numeric' = aceita -N (ex.: head -5). Opcao fora do conjunto = negado. Ver docs/specs/strict-allowlist.md.",
+  "readers": {
+    "cat": {
+      "opts": [
+        "-n",
+        "-A",
+        "-b",
+        "-s",
+        "-E",
+        "-T",
+        "-v",
+        "--number",
+        "--show-all"
+      ]
+    },
+    "head": {
+      "opts": [
+        "-n",
+        "-c",
+        "-q",
+        "-v"
+      ],
+      "val": [
+        "-n",
+        "-c"
+      ],
+      "numeric": true
+    },
+    "tail": {
+      "opts": [
+        "-n",
+        "-c",
+        "-q",
+        "-v"
+      ],
+      "val": [
+        "-n",
+        "-c"
+      ],
+      "numeric": true
+    },
+    "wc": {
+      "opts": [
+        "-l",
+        "-w",
+        "-c",
+        "-m",
+        "-L"
+      ]
+    },
+    "stat": {
+      "opts": [
+        "-c"
+      ],
+      "val": [
+        "-c"
+      ]
+    },
+    "file": {
+      "opts": [
+        "-b"
+      ]
+    },
+    "nl": {
+      "opts": []
+    },
+    "tac": {
+      "opts": []
+    },
+    "rev": {
+      "opts": []
+    },
+    "ls": {
+      "opts": [
+        "-l",
+        "-a",
+        "-1",
+        "-R",
+        "-h",
+        "-t",
+        "-S",
+        "-d",
+        "-A",
+        "-F",
+        "-r"
+      ]
+    },
+    "grep": {
+      "opts": [
+        "-r",
+        "-n",
+        "-i",
+        "-l",
+        "-L",
+        "-c",
+        "-E",
+        "-F",
+        "-w",
+        "-v",
+        "-H",
+        "-h",
+        "-o",
+        "-q",
+        "-s",
+        "-A",
+        "-B",
+        "-C",
+        "-m",
+        "-e",
+        "-I",
+        "-a",
+        "-x",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--line-number",
+        "--ignore-case",
+        "--files-with-matches",
+        "--count",
+        "--no-messages",
+        "--color",
+        "--binary-files"
+      ],
+      "val": [
+        "-A",
+        "-B",
+        "-C",
+        "-m",
+        "-e",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--binary-files"
+      ]
+    },
+    "rg": {
+      "opts": [
+        "-n",
+        "-i",
+        "-l",
+        "-c",
+        "-w",
+        "-F",
+        "-S",
+        "-g",
+        "-t",
+        "-A",
+        "-B",
+        "-C",
+        "-e",
+        "-m",
+        "-H",
+        "-h",
+        "-o",
+        "-v",
+        "-s",
+        "-x",
+        "-I",
+        "--files-with-matches",
+        "--count",
+        "--glob",
+        "--type",
+        "--line-number",
+        "--color",
+        "--no-heading",
+        "--max-depth"
+      ],
+      "val": [
+        "-g",
+        "-t",
+        "-A",
+        "-B",
+        "-C",
+        "-e",
+        "-m",
+        "--glob",
+        "--type",
+        "--max-depth"
+      ]
+    },
+    "sort": {
+      "opts": [
+        "-n",
+        "-r",
+        "-u",
+        "-f",
+        "-k",
+        "-t",
+        "-b",
+        "-h",
+        "-V"
+      ],
+      "val": [
+        "-k",
+        "-t"
+      ]
+    },
+    "uniq": {
+      "opts": [
+        "-c",
+        "-d",
+        "-u",
+        "-i"
+      ],
+      "max_pos": 1
+    },
+    "cut": {
+      "opts": [
+        "-d",
+        "-f",
+        "-c",
+        "-s",
+        "-b"
+      ],
+      "val": [
+        "-d",
+        "-f",
+        "-c",
+        "-b"
+      ]
+    },
+    "column": {
+      "opts": [
+        "-t",
+        "-s"
+      ],
+      "val": [
+        "-s"
+      ]
+    },
+    "diff": {
+      "opts": [
+        "-u",
+        "-q",
+        "-w",
+        "-b",
+        "-N",
+        "-U"
+      ],
+      "val": [
+        "-U"
+      ],
+      "max_pos": 2
+    },
+    "jq": {
+      "opts": [
+        "-r",
+        "-c",
+        "-e",
+        "-s",
+        "-n",
+        "-S",
+        "-M",
+        "-C"
+      ]
+    },
+    "base64": {
+      "opts": [
+        "-d",
+        "-w"
+      ],
+      "val": [
+        "-w"
+      ]
+    },
+    "date": {
+      "opts": [
+        "-u",
+        "-I",
+        "-R"
+      ]
+    },
+    "egrep": {
+      "opts": [
+        "-r",
+        "-n",
+        "-i",
+        "-l",
+        "-L",
+        "-c",
+        "-E",
+        "-F",
+        "-w",
+        "-v",
+        "-H",
+        "-h",
+        "-o",
+        "-q",
+        "-s",
+        "-A",
+        "-B",
+        "-C",
+        "-m",
+        "-e",
+        "-I",
+        "-a",
+        "-x",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--line-number",
+        "--ignore-case",
+        "--files-with-matches",
+        "--count",
+        "--no-messages",
+        "--color",
+        "--binary-files"
+      ],
+      "val": [
+        "-A",
+        "-B",
+        "-C",
+        "-m",
+        "-e",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--binary-files"
+      ]
+    },
+    "fgrep": {
+      "opts": [
+        "-r",
+        "-n",
+        "-i",
+        "-l",
+        "-L",
+        "-c",
+        "-E",
+        "-F",
+        "-w",
+        "-v",
+        "-H",
+        "-h",
+        "-o",
+        "-q",
+        "-s",
+        "-A",
+        "-B",
+        "-C",
+        "-m",
+        "-e",
+        "-I",
+        "-a",
+        "-x",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--line-number",
+        "--ignore-case",
+        "--files-with-matches",
+        "--count",
+        "--no-messages",
+        "--color",
+        "--binary-files"
+      ],
+      "val": [
+        "-A",
+        "-B",
+        "-C",
+        "-m",
+        "-e",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--binary-files"
+      ]
+    }
+  },
+  "find": {
+    "flags": [
+      "-print",
+      "-a",
+      "-o",
+      "-not",
+      "!"
+    ],
+    "val": [
+      "-name",
+      "-iname",
+      "-type",
+      "-maxdepth",
+      "-mindepth",
+      "-mtime",
+      "-mmin",
+      "-size",
+      "-path",
+      "-ipath",
+      "-regex"
+    ],
+    "val_path": [
+      "-newer"
+    ]
+  }
+}

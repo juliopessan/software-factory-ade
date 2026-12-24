@@ -1,0 +1,116 @@
+name: OpenWiki update
+
+# Depois de um merge em main que muda codigo (fora de openwiki/): se a wiki ficou desatualizada e houver chave de
+# provedor configurada, roda `openwiki code --update --print` e abre um PR EM RASCUNHO so com openwiki/.
+# Diferente do workflow que o proprio OpenWiki gera: nao inclui .github, CLAUDE.md nem AGENTS.md no PR,
+# o PR e rascunho, ha versao e actions fixadas e nenhum auto-merge. A decisao de mesclar e humana.
+#
+# Configuracao (Settings > Secrets and variables > Actions):
+#   variavel OPENWIKI_PROVIDER (padrao: anthropic) e, se quiser, OPENWIKI_MODEL_ID
+#   segredo  ANTHROPIC_API_KEY | OPENAI_API_KEY | OPENROUTER_API_KEY | GEMINI_API_KEY (o do provedor escolhido)
+#   segredo  OPENWIKI_PR_TOKEN (opcional): PRs criados com o token padrao NAO disparam o CI
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "openwiki/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openwiki-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: openwiki-update
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      OPENWIKI_TELEMETRY_DISABLED: "1"
+      OPENWIKI_PROVIDER: ${{ vars.OPENWIKI_PROVIDER || 'anthropic' }}
+      OPENWIKI_MODEL_ID: ${{ vars.OPENWIKI_MODEL_ID }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # historico completo: o update compara HEAD com o commit que documentou por ultimo
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: A wiki esta desatualizada?
+        id: drift
+        run: |
+          DOC=$(python3 -c "import json,os;print(json.load(open('openwiki/.last-update.json')).get('gitHead',''))" 2>/dev/null || true)
+          if [ -n "$DOC" ] && git cat-file -e "$DOC^{commit}" 2>/dev/null; then
+            git diff --name-only "$DOC" HEAD > "$RUNNER_TEMP/changed.txt"
+          else
+            git ls-files > "$RUNNER_TEMP/changed.txt"
+          fi
+          python3 factory/ci_identify.py wiki-drift --root . --head "$GITHUB_SHA" --paths-file "$RUNNER_TEMP/changed.txt" --github-output
+
+      - name: Ha chave do provedor?
+        id: key
+        if: steps.drift.outputs.has_wiki == 'true' && steps.drift.outputs.stale == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          case "$OPENWIKI_PROVIDER" in
+            anthropic) key="$ANTHROPIC_API_KEY" ;;
+            openai) key="$OPENAI_API_KEY" ;;
+            openrouter) key="$OPENROUTER_API_KEY" ;;
+            gemini) key="$GEMINI_API_KEY" ;;
+            *) key="" ;;
+          esac
+          if [ -n "$key" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=OpenWiki::wiki desatualizada, mas nao ha chave para o provedor '$OPENWIKI_PROVIDER'; configure o segredo para o update automatico."
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.key.outputs.configured == 'true'
+        with:
+          node-version: "22"
+
+      - name: Atualizar a wiki (OpenWiki 0.9.0, versao fixada)
+        if: steps.key.outputs.configured == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          npm install --global openwiki@0.9.0
+          openwiki code --update --print
+          rm -f -- openwiki/.run.json
+
+      - name: Abrir PR em rascunho (somente openwiki/)
+        if: steps.key.outputs.configured == 'true'
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7.0.11
+        with:
+          token: ${{ secrets.OPENWIKI_PR_TOKEN || github.token }}
+          # o OpenWiki tambem reescreve CLAUDE.md, AGENTS.md e instala um workflow: nada disso entra no PR
+          add-paths: openwiki
+          branch: openwiki/update
+          delete-branch: true
+          draft: true
+          commit-message: "docs: atualiza a wiki do OpenWiki"
+          title: "docs: atualiza a wiki do OpenWiki (rascunho automatico)"
+          body: |
+            Atualizacao automatica da wiki depois de um merge em `main` que mudou codigo.
+
+            - Somente `openwiki/` (o OpenWiki tambem tenta alterar `CLAUDE.md`, `AGENTS.md` e instalar um workflow; isso foi **descartado**).
+            - **Rascunho**: revise as paginas e os Claims antes de mesclar. A revisao independente da Factory (PR Review) ainda se aplica a conteudo de wiki.
+            - A Factory nao mescla: o merge e humano.

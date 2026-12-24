@@ -1,0 +1,157 @@
+{
+  "agent": "chief-of-staff",
+  "enabledMcpjsonServers": [
+    "factory",
+    "openwiki"
+  ],
+  "permissions": {
+    "allow": [
+      "Bash(python3 factory/factory.py *)",
+      "Bash(factory/wt.sh *)",
+      "Bash(gh issue *)",
+      "Bash(gh pr create --draft *)",
+      "Bash(gh pr ready *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh pr comment *)",
+      "Bash(gh run view *)",
+      "Bash(gh api *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git fetch *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push -u origin factory/*)",
+      "Bash(git push origin factory/*)",
+      "Bash(git -C * status *)",
+      "Bash(git -C * diff *)",
+      "Bash(git -C * log *)",
+      "Bash(git -C * fetch *)",
+      "Bash(git -C * add *)",
+      "Bash(git -C * commit *)",
+      "Bash(git -C * push -u origin factory/*)",
+      "Bash(git -C * push origin factory/*)",
+      "Bash(git -C * checkout -- *)",
+      "Bash(python3 -m unittest *)",
+      "Bash(python3 -m pytest *)",
+      "Bash(az boards work-item *)",
+      "mcp__factory__factory_board",
+      "mcp__factory__factory_card",
+      "mcp__factory__factory_trail",
+      "mcp__factory__factory_wave",
+      "mcp__factory__factory_scope_check",
+      "mcp__factory__factory_ingest_report",
+      "mcp__factory__factory_verify_trail",
+      "mcp__factory__factory_stats",
+      "mcp__openwiki__openwiki_begin",
+      "mcp__openwiki__openwiki_submit_plan",
+      "mcp__openwiki__openwiki_next_page",
+      "mcp__openwiki__openwiki_inspect_page_claims",
+      "mcp__openwiki__openwiki_submit_page",
+      "mcp__openwiki__openwiki_finish",
+      "mcp__openwiki__openwiki_search",
+      "mcp__openwiki__openwiki_read",
+      "Bash(python3 factory/openwiki_driver.py *)",
+      "Bash(python3 factory/ci_identify.py *)",
+      "Bash(python3 factory/ci_lint_workflows.py *)"
+    ],
+    "ask": [],
+    "deny": [
+      "Bash(gh pr merge *)",
+      "Bash(gh pr review *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git * push --force*)",
+      "Bash(git * push -f*)",
+      "Bash(git merge *)",
+      "Bash(git * merge *)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "mcp__t3-code__create_threads",
+      "mcp__t3-code__delegate_task",
+      "mcp__t3-code__delete_scheduled_task",
+      "mcp__t3-code__run_scheduled_task_now",
+      "mcp__t3-code__schedule_task",
+      "mcp__t3-code__t3_environment_preferences_update",
+      "mcp__t3-code__t3_pending_request",
+      "mcp__t3-code__t3_project_update",
+      "mcp__t3-code__t3_queue",
+      "mcp__t3-code__t3_thread_configure",
+      "mcp__t3-code__t3_thread_interrupt",
+      "mcp__t3-code__t3_thread_launch",
+      "mcp__t3-code__t3_thread_send",
+      "mcp__t3-code__t3_thread_send_attachments",
+      "mcp__t3-code__t3_thread_transfer",
+      "mcp__t3-code__t3_workflow_stop",
+      "mcp__t3-code__t3_worktree_handoff",
+      "mcp__t3-code__task_cancel",
+      "mcp__t3-code__watch_pull_request",
+      "mcp__t3-code__write_pull_request_guides"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_start.py\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/prompt_guard.py\" || exit 2"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/bash_guard.py\" || exit 2"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/scope_guard.py\" || exit 2"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_log.py\" start"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_log.py\" stop"
+          }
+        ]
+      }
+    ]
+  }
+}

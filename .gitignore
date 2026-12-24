@@ -51,3 +51,14 @@ node_modules/
 
 # Referencias do T3 (248 MB), fora do repositorio: ver UPSTREAM.md. `vp run sync:repos` as recria localmente.
 /.repos/
+
+# Software Factory: estado local do quadro e bytecode Python
+__pycache__/
+*.pyc
+factory/cards/*.json
+factory/cards/*.tmp
+factory/specs/*.md
+factory/reports/*.md
+factory/trail.jsonl
+factory/dispatch.jsonl
+factory/.lock
