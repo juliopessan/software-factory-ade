@@ -1,178 +1,165 @@
-# software-factory-ade
+# Software Factory ADE
 
-Um ADE com a interface do [T3 Code](https://github.com/pingdotgg/t3code) e o motor da [Software Factory](https://github.com/juliopessan/software-factory). Fase 0: as duas bases no mesmo repositório, sem telas novas.
+**Agentes constroem em paralelo. Você decide o que entra.**
 
-- De onde veio o T3 e o que mudou: [`UPSTREAM.md`](UPSTREAM.md).
-- Regras da Factory: [`docs/specs/factory-spec.md`](docs/specs/factory-spec.md). Time Mac + Windows e roteiro de aceitação: [`docs/specs/team-setup.md`](docs/specs/team-setup.md).
+![Tela do Software Factory ADE numa conversa de demonstração: o tempo de trabalho do agente, o resumo, o código e os passos executados](docs/images/software-factory-ade.png)
 
-<!-- prettier-ignore -->
-| Precisa de | Versão | Para quê |
-|---|---|---|
-| Node.js e pnpm | os de `package.json` | instalar, compilar e iniciar o T3 |
-| Python | 3.13 (testado) | CLI, hooks e MCP da Factory |
-| Git | 2.38+ | worktrees por card (`worktree list -z`) e prova de merge (`merge-tree --write-tree`) |
+## No capítulo de hoje: _O Preço do Merge_
 
-```bash
-vp i
-vp run --filter t3 --filter @t3tools/web build
-node apps/server/dist/bin.mjs serve
-python3 -m unittest discover -s tests
+Rafael, engenheiro de software, abre o computador. **Quarenta e sete pull requests esperam por ele.**
+
+O primeiro diz: "testado". Mas testado... por quem?
+
+A noite cai. O café esfria. A família janta sem ele. E no pull request quarenta e seis, a revelação:
+
+> "Funciona na minha máquina."
+
+Rafael respira fundo... e aprova. Sem ler.
+
+Até que um dia, chega a IA. E os pull requests... **se multiplicam!**
+
+Mas, não contente, Rafael pede ajuda à IA, que escreve o código, escreve os testes e escreve que está tudo certo. E quem confere? Rafael. Sozinho.
+
+<sub>Rafael e os 47 pull requests são ficção. O resto deste README, não.</sub>
+
+## A virada
+
+Rafael não aceitou esse final. Naquela mesma noite, parou de aprovar no escuro e começou a construir.
+
+- **Um quadro**, para todo pedido virar um card com critério que dá para observar.
+- **Papéis separados**, para quem constrói nunca ser quem confere.
+- **Travas em código**, porque pedir com jeitinho no prompt não segura ninguém.
+- **Uma tela**, para acompanhar tudo isso acontecendo.
+
+E uma regra para todos: **sem prova, nada passa.**
+
+## Este é o Software Factory ADE
+
+Um ambiente de desenvolvimento com agentes (ADE) que junta duas bases:
+
+- **a interface do [T3 Code](https://github.com/pingdotgg/t3code)**: conversas, terminal, diffs e agentes, na web e no desktop;
+- **o motor da [Software Factory](https://github.com/juliopessan/software-factory)**: quadro, papéis, gates e trilha de evidências.
+
+Você escreve o pedido. Um orquestrador conduz dez papéis, do card ao pull request pronto. Depois, ele para e espera por você.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    P([Seu pedido]) --> T[Triagem]
+    T --> B[Construção<br/>em fatias]
+    B --> Q[QA e segurança]
+    Q --> D[Docs]
+    D --> R[PR pronto]
+    R --> V{{Você revisa<br/>e mescla}}
+    Q -. reprovou, até 2 vezes .-> B
 ```
 
-Abra este repositório como projeto no T3 e escolha Claude: a sessão começa como `chief-of-staff`. Mantenha as threads em **Local**, porque o quadro da Factory não é versionado e aparece vazio em worktree criado pelo T3.
+**Só um abre o card.** O `chief-of-staff` recebe o pedido e distribui o trabalho. Pedido vago não vira código: volta para ser corrigido.
+
+**Cada um na sua fatia.** Os agentes trabalham em paralelo, até cinco cards por onda, sem disputar o mesmo arquivo. Escrever fora da fatia é recusado.
+
+**Quem constrói não confere.** O `builder` escreve; `qa` e `security` só leem. Todo pull request nasce em rascunho.
+
+**Prova, não promessa.** Um PASS exige referência. Teste que não rodou é `NOT_RUN`, nunca "deve estar funcionando".
+
+**Reprovou, volta para a construção.** No máximo duas vezes. Depois disso o card fica bloqueado e uma pessoa decide.
+
+**E tudo aparece na tela.** Enquanto o agente pensa, você lê "Fatiando o card…" ou "Discutindo com o QA…". Quando termina, vê quanto tempo levou.
+
+## A prova
+
+| O que foi verificado                            | Resultado                                             |
+| ----------------------------------------------- | ----------------------------------------------------- |
+| Testes da Factory (24/12/2026, Linux)           | 659 rodados, 0 falhas, 4 pulados                      |
+| Testes da Factory no Windows, pelo CI           | Passaram                                              |
+| Pedir um merge em "Full access"                 | Recusado pela trava local, antes de chegar ao GitHub  |
+| Editar o estado do quadro em "Full access"      | Recusado                                              |
+| Ferramentas do T3 que criam ou comandam agentes | 20 negadas, com um teste que falha se a proteção sair |
+
+Os testes da base do T3 estão em [`UPSTREAM.md`](UPSTREAM.md), inclusive os que falharam e por quê.
+
+## E o que ainda não está pronto
+
+Novela boa não esconde o vilão:
+
+- **Não há caso de uso real para contar.** A fábrica foi montada e testada, mas nenhum produto saiu dela neste repositório.
+- **Os testes do produto estão ausentes por enquanto.** O check `product-tests` falha em mudanças de código até eles existirem.
+- **As travas são cinto de segurança, não cofre.** A parede final é a proteção da `main` no GitHub, e o CI fica vermelho se ela não estiver de pé.
+- **O comando `t3` no terminal ainda consegue criar conversas com agentes.** Só as ferramentas internas equivalentes estão negadas.
+- **O Windows nativo é experimental.**
+- **Os ícones, o app mobile e parte dos textos** ainda são do T3 Code.
+
+## Aqui a máquina para
+
+A Factory não mescla, não aprova pull request e não força push. Ela entrega o trabalho pronto, com a evidência ao lado.
+
+**Quem decide é você.**
+
+## Comece aqui
+
+Você precisa de:
+
+<!-- prettier-ignore -->
+| Ferramenta | Versão | Para quê |
+|---|---|---|
+| Node.js e pnpm | as de `package.json` | instalar, compilar e iniciar a interface |
+| [Vite+](https://viteplus.dev/guide/) (`vp`) | 1.4.0 (testado) | rodar os comandos do projeto |
+| Python | 3.13 (testado) | linha de comando, travas e MCP da Factory |
+| Git | 2.38+ | um worktree por card e prova de merge |
+| [Claude Code](https://claude.com/product/claude-code) | autenticado com `claude auth login` | dar vida aos agentes da Factory |
+| [GitHub CLI](https://cli.github.com) | autenticado com `gh auth login` | abrir pull requests e conferir o CI |
+
+**1. Baixe e instale**
+
+```bash
+git clone https://github.com/juliopessan/software-factory-ade.git
+cd software-factory-ade
+vp i
+```
+
+**2. Confira a máquina.** O diagnóstico só lê; ele diz o que falta e como resolver.
+
+```bash
+python3 factory/doctor.py --text
+```
+
+**3. Compile e abra**
+
+```bash
+vp run --filter t3 --filter @t3tools/web build
+node apps/server/dist/bin.mjs serve
+```
+
+**4. Faça o primeiro pedido.** Abra o endereço que aparece no terminal, adicione esta pasta como projeto e escolha Claude. A conversa já começa com o `chief-of-staff`:
+
+```text
+/factory <seu pedido, com um critério que dê para observar>
+```
+
+`/factory-status` mostra o quadro e `/factory-wave` roda uma onda de cards em paralelo. O [modelo de pedido](docs/specs/templates/feature.md) ajuda a escrever um bom critério.
+
+> [!IMPORTANT]
+> Mantenha as conversas em **Local**. O quadro não é versionado e aparece vazio em um worktree criado pela interface.
+
+## Para se aprofundar
+
+| Quero...                                               | Leia                                                       |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| Entender cada regra e onde ela é aplicada              | [`factory-spec.md`](docs/specs/factory-spec.md)            |
+| Ver como os agentes raciocinam e trabalham em paralelo | [`harness-playbook.md`](docs/specs/harness-playbook.md)    |
+| Preparar um time com Mac e Windows                     | [`team-setup.md`](docs/specs/team-setup.md)                |
+| Saber o que roda no CI                                 | [`ci-cd.md`](docs/specs/ci-cd.md)                          |
+| Usar a interface: permissões, atalhos, acesso remoto   | [`docs/user/`](docs/user)                                  |
+| Mexer no código da interface                           | [`docs/internals/overview.md`](docs/internals/overview.md) |
+| Saber o que veio do T3 e o que mudou                   | [`UPSTREAM.md`](UPSTREAM.md)                               |
+
+## Créditos
+
+A interface é o [T3 Code](https://github.com/pingdotgg/t3code), da T3 Tools Inc., sob [licença MIT](LICENSE). Os avisos de terceiros estão em [`third-party-licenses/`](third-party-licenses). Este projeto é independente e não é mantido pela equipe do T3 Code: para instalar o original, vá ao repositório deles.
 
 ---
 
-# T3 Code
+E o Rafael? O pull request quarenta e sete chegou com o CI verde e a evidência ao lado. Ele leu, decidiu e fechou o computador.
 
-T3 Code is an "agent harness control surface". It enables control of the agents on your machine with a best-in-class mobile app ([iOS](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824), [Android](https://play.google.com/store/apps/details?id=com.t3tools.t3code)), [web app](https://app.t3.codes) and [Electron-based desktop app](https://t3.codes).
-
-Works with your subscriptions on Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, and fx. If they're set up on your computer, T3 Code can control them.
-
-## "Wait, what are you selling me?"
-
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork and build the editor that you want.
-
-## Installation
-
-> [!WARNING]
-> T3 Code currently supports Codex, Claude, Cursor, Grok Build, OpenCode, Antigravity, and fx. Install and authenticate at least one provider before use:
->
-> - Codex: install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`
-> - Claude: install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`
-> - Cursor: install [Cursor CLI](https://cursor.com/cli) and run `agent login`
-> - Grok Build: install [Grok Build CLI](https://x.ai/cli) and run `grok login`
-> - OpenCode: install [OpenCode](https://opencode.ai) and run `opencode auth login`
-> - Antigravity: enable it in Settings, then use **Install Antigravity** and **Sign in with Google**. No CLI is required.
-> - fx: install [fx](https://fx.sh) and run `fx login` on the machine running the T3 Code server ([setup guide](./docs/user/providers-fx.md))
-
-### Command line
-
-```bash
-curl -fsSL https://t3.codes/install.sh | sh
-```
-
-On Windows, in PowerShell:
-
-```powershell
-irm https://t3.codes/install.ps1 | iex
-```
-
-Then run `t3` to start the server and open the local web app. `t3 service install` keeps it running in the background, `t3 update` moves to a newer release, and `t3 --help` has the full reference.
-
-To try it once without installing, run `npx t3@latest` instead.
-
-### Desktop app
-
-Install the latest version of the desktop app from [GitHub Releases](https://github.com/pingdotgg/t3code/releases), or from your favorite package registry:
-
-#### Windows (`winget`)
-
-```bash
-winget install T3Tools.T3Code
-```
-
-#### Windows (`scoop`)
-
-```bash
-scoop install extras/t3code
-```
-
-#### macOS (Homebrew)
-
-```bash
-brew install --cask t3-code
-```
-
-#### Debian, Ubuntu (`.deb`)
-
-Download the `.deb` from [GitHub Releases](https://github.com/pingdotgg/t3code/releases), then:
-
-```bash
-sudo apt install ./T3-Code-*.deb
-```
-
-#### Arch Linux (AUR)
-
-Stable:
-
-```bash
-yay -S t3code-bin
-```
-
-Nightly:
-
-```bash
-yay -S t3code-nightly-bin
-```
-
-The AUR packaging is maintained in this repository under [`packaging/aur`](./packaging/aur).
-
-#### Nix (nixpkgs)
-
-```bash
-nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code
-```
-
-The package is maintained in [nixpkgs](https://github.com/NixOS/nixpkgs/tree/nixos-unstable/pkgs/by-name/t3/t3code)
-and includes the desktop app (`t3code-desktop`) and the `t3` command.
-See [Nix installation](./docs/user/install.md#nix-nixpkgs) for NixOS configuration and updates.
-
-## Some notes
-
-We are very very early in this project. Expect bugs.
-
-We are (mostly) not accepting contributions yet. Small fixes may be considered. Big features will not be.
-
-## Documentation
-
-Full docs live in [docs/](./docs). There's no docs site yet.
-
-- [FAQ](./docs/user/faq.md)
-- [Install and first run](./docs/user/install.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Keyboard shortcuts](./docs/user/keybindings.md)
-- [Project settings](./docs/user/project-settings.md)
-- [Appearance preferences](./docs/user/appearance.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Connect Claude Code, Codex, ChatGPT and other agents over MCP](./docs/user/outside-agents.md)
-- [Keeping app and server in sync](./docs/user/updating.md)
-- [Source control integrations](./docs/user/source-control.md)
-- Multiple accounts: [Codex](./docs/user/providers-codex.md) · [Claude](./docs/user/providers-claude.md)
-- [Run T3 Code as a background service](./docs/user/background-service.md)
-
-Building from source? Start at [docs/internals/overview.md](./docs/internals/overview.md).
-
-## If you REALLY want to contribute still.... read this first
-
-### Install `vp`
-
-T3 Code uses Vite+ so you'll need to install the global `vp` command-line tool.
-
-#### macOS / Linux
-
-```bash
-curl -fsSL https://vite.plus | bash
-```
-
-#### Windows
-
-```bash
-irm https://vite.plus/ps1 | iex
-```
-
-Checkout their getting started guide for more information: https://viteplus.dev/guide/
-
-### Install dependencies
-
-```bash
-vp i
-```
-
-Read [CONTRIBUTING.md](./CONTRIBUTING.md) before reporting a bug or opening a PR.
-
-Have a feature request? Start an [Ideas discussion](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-
-Need support? Join the [Discord](https://discord.gg/jn4EGJjrvv).
+**Hoje, ele janta em casa.**
