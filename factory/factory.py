@@ -545,6 +545,57 @@ def origin_pr(url):
     return m
 
 
+def _gh_error(stderr, size):
+    """stderr do gh para mensagem: mascara ANTES de cortar, para o corte nao deixar meio segredo."""
+    return mask_secrets(stderr.decode("utf-8", "replace").strip())[:size]
+
+
+def _rest_get(gh, path):
+    """Um GET em github.com pela REST, sem shell."""
+    try:
+        r = subprocess.run([gh, "api", "--hostname", "github.com", "--method", "GET", path],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        raise FactoryError(f"sem resposta ({type(e).__name__})")
+    if r.returncode:
+        raise FactoryError(f"codigo {r.returncode}: {_gh_error(r.stderr, 100)}")
+    try:
+        return json.loads(r.stdout.decode("utf-8"))
+    except ValueError:
+        raise FactoryError("resposta ilegivel")
+
+
+def _typed(value, *kinds):
+    """Tipo exato (bool nao passa por int)."""
+    if type(value) not in kinds:
+        raise TypeError
+    return value
+
+
+def _pr_by_rest(gh, owner, repo, number):
+    """Mesmo formato do `gh pr view --json`, montado pela REST (quando o GraphQL nao responde)."""
+    path = f"repos/{owner}/{repo}/pulls/{number}"
+    pr, commits = _rest_get(gh, path), _rest_get(gh, path + "/commits?per_page=100")
+    try:
+        head, base, user = pr["head"], pr["base"], pr["merged_by"]
+        merged_at = _typed(pr["merged_at"], str, type(None))
+        merged = _typed(pr["merged"], bool) and bool(merged_at)
+        state = _typed(pr["state"], str).upper()
+        base_id = _typed(base["repo"]["id"], int)
+        fork = head["repo"]  # None: fork apagado
+        if user is not None:
+            user = {"login": _typed(user["login"], str), "is_bot": _typed(user["type"], str) != "User"}
+        return {"state": "MERGED" if merged else state,
+                "mergedAt": merged_at, "mergedBy": user,
+                "headRefName": _typed(head["ref"], str), "headRefOid": _typed(head["sha"], str),
+                "baseRefName": _typed(base["ref"], str),
+                "isCrossRepository": fork is None or _typed(fork["id"], int) != base_id,
+                "commits": [{"oid": _typed(c["sha"], str)} for c in _typed(commits, list)],
+                "mergeCommit": {"oid": _typed(pr["merge_commit_sha"], str)} if merged else None}
+    except (KeyError, TypeError):
+        raise FactoryError("resposta com campo ausente ou invalido")
+
+
 def pr_on_github(url):
     """Estado do PR segundo o GitHub. Unica funcao que toca a rede; sem resposta, recusa."""
     m = PR_URL_RE.fullmatch(url)
@@ -561,8 +612,11 @@ def pr_on_github(url):
     except (subprocess.TimeoutExpired, OSError) as e:
         raise FactoryError(f"gh nao respondeu ({type(e).__name__}): tente de novo")
     if r.returncode:
-        err = mask_secrets(r.stderr.decode("utf-8", "replace").strip())[:200]
-        raise FactoryError(f"gh pr view falhou (codigo {r.returncode}): {err}")
+        try:  # o GraphQL pode estar barrado (403) com a REST liberada
+            return _pr_by_rest(gh, *m.groups())
+        except FactoryError as e:
+            raise FactoryError(f"gh pr view falhou (codigo {r.returncode}): {_gh_error(r.stderr, 100)}; "
+                               f"gh api falhou: {str(e)[:120]}")
     try:
         data = json.loads(r.stdout.decode("utf-8"))
         if not isinstance(data, dict):
