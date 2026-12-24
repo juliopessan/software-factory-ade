@@ -2,7 +2,9 @@
 
 **Agentes constroem em paralelo. Você decide o que entra.**
 
-![Tela do Software Factory ADE numa conversa de demonstração: o tempo de trabalho do agente, o resumo, o código e os passos executados](docs/images/software-factory-ade.png)
+[![Capa do vídeo: "Rafael não aceitou esse final". Clique para assistir, 2min46](docs/images/video-capa.png)](docs/images/o-preco-do-merge.mp4)
+
+<sub>▶ Clique na capa para assistir: 2min46, com som. O vídeo conta a história do motor da Factory; os números de caso que ele mostra (sprints, pull requests e dias) não são deste repositório.</sub>
 
 ## No capítulo de hoje: _O Preço do Merge_
 
@@ -67,15 +69,35 @@ flowchart LR
 
 **E tudo aparece na tela.** Enquanto o agente pensa, você lê "Fatiando o card…" ou "Discutindo com o QA…". Quando termina, vê quanto tempo levou.
 
+![Tela do Software Factory ADE numa conversa de demonstração: o tempo de trabalho do agente, o resumo, o código e os passos executados](docs/images/software-factory-ade.png)
+
+## O que você vê
+
+**Um mascote que trabalha com você.** Ele espera na tela de uma conversa nova e tem sete humores: calmo, atento, feliz, impaciente, irritado, nervoso e dormindo. Se a conexão com o servidor cai, é ele quem fica nervoso primeiro.
+
+![Tela de conversa nova: o mascote em forma de fábrica acima do campo onde você escreve o pedido](docs/images/tela-inicial.png)
+
+**A tela da Factory.** Em **Precisa de você** ficam os pull requests à espera do seu merge, os cards bloqueados e as pendências. Em **Quadro**, cada card abre a evidência completa: quem verificou, quando e o link da execução. A tela só mostra; nada é aprovado por ali.
+
+![Tela da Factory com o quadro real deste repositório e o card FF-006 aberto, com a evidência de cada critério e o link do CI](docs/images/tela-factory.png)
+
 ## A prova
 
-| O que foi verificado                            | Resultado                                             |
-| ----------------------------------------------- | ----------------------------------------------------- |
-| Testes da Factory (24/12/2026, Linux)           | 659 rodados, 0 falhas, 4 pulados                      |
-| Testes da Factory no Windows, pelo CI           | Passaram                                              |
-| Pedir um merge em "Full access"                 | Recusado pela trava local, antes de chegar ao GitHub  |
-| Editar o estado do quadro em "Full access"      | Recusado                                              |
+A primeira cliente da fábrica foi ela mesma. A tela da Factory, o mascote e os testes da interface no CI, entre outros, saíram de **oito cards** feitos pelo próprio ciclo.
+
+Três deles voltaram para a construção. No FF-005, o QA percebeu que o mascote não piscava no ritmo combinado. No FF-006, o CI ficou vermelho. Os dois foram corrigidos, verificados de novo e só então entregues. Os oito foram mesclados por uma pessoa.
+
+<!-- prettier-ignore -->
+| O que foi verificado | Resultado |
+|---|---|
+| Testes da interface e da leitura do quadro, no CI | [5.747 passaram](https://github.com/juliopessan/software-factory-ade/actions/runs/51672873860/job/159732848202) |
+| Testes da Factory no Linux, no CI | [673 rodados, 0 falhas, 1 pulado](https://github.com/juliopessan/software-factory-ade/actions/runs/51672873860/job/159732739925) |
+| Testes da Factory no Windows, no CI | [673 rodados, 0 falhas, 39 pulados](https://github.com/juliopessan/software-factory-ade/actions/runs/51671040442/job/159723344953) |
+| Pedir um merge em "Full access" | Recusado pela trava local, antes de chegar ao GitHub |
+| Editar o estado do quadro em "Full access" | Recusado |
 | Ferramentas do T3 que criam ou comandam agentes | 20 negadas, com um teste que falha se a proteção sair |
+
+<sub>Resultados de 24/12/2026.</sub>
 
 Os testes da base do T3 estão em [`UPSTREAM.md`](UPSTREAM.md), inclusive os que falharam e por quê.
 
@@ -83,12 +105,13 @@ Os testes da base do T3 estão em [`UPSTREAM.md`](UPSTREAM.md), inclusive os que
 
 Novela boa não esconde o vilão:
 
-- **Não há caso de uso real para contar.** A fábrica foi montada e testada, mas nenhum produto saiu dela neste repositório.
+- **Falta o primeiro produto de fora.** Até aqui a fábrica só construiu a si mesma neste repositório.
 - **O check `product-tests` cobre só parte do produto.** Ele roda os testes unitários e de Chromium de `apps/web` (o projeto `render-scenarios` fica fora) e os da leitura do quadro no servidor (`apps/server/src/factory`). Os demais testes do servidor, o desktop e o mobile ficam fora e contam como `NOT_RUN`, nunca como aprovados.
 - **As travas são cinto de segurança, não cofre.** A parede final é a proteção da `main` no GitHub, e o CI fica vermelho se ela não estiver de pé.
 - **O comando `t3` no terminal ainda consegue criar conversas com agentes.** Só as ferramentas internas equivalentes estão negadas.
-- **O Windows nativo é experimental.**
-- **Os ícones, o app mobile e parte dos textos** ainda são do T3 Code.
+- **A wiki automática ainda não rodou aqui.** Ela depende do OpenWiki, que não estava instalado. Esse é um dos motivos de os oito cards terem fechado como "aceito com ressalvas".
+- **A tela da Factory só foi testada no Linux, com Chromium.** Mac, Windows e Safari ficam por conferir, e o Windows nativo é experimental.
+- **Os ícones dos aplicativos instaláveis, o app mobile e parte dos textos** ainda são do T3 Code.
 
 ## Aqui a máquina para
 
@@ -131,13 +154,13 @@ vp run --filter t3 --filter @t3tools/web build
 node apps/server/dist/bin.mjs serve
 ```
 
-**4. Faça o primeiro pedido.** Abra o endereço que aparece no terminal, adicione esta pasta como projeto e escolha Claude. A conversa já começa com o `chief-of-staff`:
+**4. Faça o primeiro pedido.** Abra o endereço de `Pairing URL` que aparece no terminal (ele conecta o navegador e serve uma vez só), adicione esta pasta como projeto e escolha Claude. A conversa já começa com o `chief-of-staff`:
 
 ```text
 /factory <seu pedido, com um critério que dê para observar>
 ```
 
-`/factory-status` mostra o quadro e `/factory-wave` roda uma onda de cards em paralelo. O [modelo de pedido](docs/specs/templates/feature.md) ajuda a escrever um bom critério.
+`/factory-status` mostra o quadro na conversa, a página **Factory** na barra lateral mostra o mesmo na tela, e `/factory-wave` roda uma onda de cards em paralelo. O [modelo de pedido](docs/specs/templates/feature.md) ajuda a escrever um bom critério.
 
 > [!IMPORTANT]
 > Mantenha as conversas em **Local**. O quadro não é versionado e aparece vazio em um worktree criado pela interface.
