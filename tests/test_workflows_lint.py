@@ -116,15 +116,19 @@ class TestRealWorkflows(unittest.TestCase):
                 "&& needs.travas.outputs.{} == 'false') }}}}")
         line = lambda block, key: re.search(rf"(?m)^ +{key}: (.*)$", block).group(1)
         for name, condition in (("product-tests", "${{ always() && " + product_skip),
-                                ("cross-platform", "${{ always() && github.event_name != 'push' && "
+                                ("cross-platform", "${{ !cancelled() && github.event_name != 'push' && "
                                                    + skip.format("run_cross_platform"))):
             self.assertIn("needs: travas", job(name), name)
             self.assertEqual(line(job(name), "if"), condition, name)
+        # always() ignora cancel-in-progress: o informativo seguraria a fila dos checks obrigatorios
+        self.assertNotIn("always()", re.sub(r"#.*", "", job("cross-platform")))
         # a ausencia e conferida na base e no resultado: apagar os testes num PR nao dispensa
-        for wf in ("ci.yml", "post-merge.yml"):
-            self.assertIn("{ git ls-tree --name-only HEAD^1 tests/ && git ls-tree --name-only HEAD tests/; }", self.text[wf], wf)
-            self.assertIn("fetch-depth: 2", self.text[wf], wf)
+        # em rebase com varios commits HEAD^1 nao e a base: push e pos-merge informam a base do evento.
+        # So no push: em PR atualizado `before` e o commit anterior do proprio PR, e dois pushes dispensariam o check
+        for wf, base in (("ci.yml", "github.event_name == 'push' && github.event.before || ''"), ("post-merge.yml", "github.event.pull_request.base.sha")):
+            self.assertIn("BASE_SHA: ${{ " + base + " }}", self.text[wf], wf)
             self.assertIn("--tree-file", self.text[wf], wf)
+        self.assertIn("fetch-depth: 2", travas)
         self.assertEqual(line(job("cross-platform"), "os"),
                          "${{ fromJSON(github.event_name == 'pull_request' && '[\"windows-latest\"]' "
                          "|| '[\"macos-latest\", \"windows-latest\"]') }}")
@@ -135,15 +139,15 @@ class TestRealWorkflows(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "a linha do workflow roda em bash no ubuntu-latest")
     def test_deleting_the_product_tests_does_not_waive_them(self):
         """Roda a linha real do ci.yml num repositorio temporario."""
-        line = re.search(r"(?m)^ +(\{ git ls-tree .*)$", self.text["ci.yml"]).group(1)
+        line = re.search(r"(?m)^ +(\{ .*git ls-tree .*)$", self.text["ci.yml"]).group(1)
         self.assertIn(line, self.text["post-merge.yml"])
         repo, tmp = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
         git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
                                         cwd=repo, check=True, capture_output=True)
 
-        def absent():
-            subprocess.run(["bash", "-e", "-c", line], cwd=repo, check=True, capture_output=True,
-                           env={**os.environ, "RUNNER_TEMP": str(tmp)})
+        def absent(base="", cwd=repo):
+            subprocess.run(["bash", "-e", "-c", line], cwd=cwd, check=True, capture_output=True,
+                           env={**os.environ, "RUNNER_TEMP": str(tmp), "BASE_SHA": base})
             return C.product_tests_absent((tmp / "tree.txt").read_text().splitlines())
 
         def commit(rel, delete=False):
@@ -161,6 +165,13 @@ class TestRealWorkflows(unittest.TestCase):
         self.assertFalse(absent())                          # PR que cria os testes: roda
         commit("tests/test_orders.py", delete=True)
         self.assertFalse(absent())                          # PR que apaga os testes: roda e falha
+        commit("b.py")                                      # rebase de varios commits: HEAD^1 ja nao tem os testes
+        rev = lambda ref: subprocess.run(["git", "rev-parse", ref], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+        clone = tmp / "clone"                               # raso, como o checkout do CI
+        subprocess.run(["git", "clone", "-q", "--depth=2", repo.as_uri(), str(clone)], check=True, capture_output=True)
+        self.assertFalse(absent(rev("HEAD~2"), clone))      # base do evento ainda tinha os testes: roda
+        self.assertTrue(absent(rev("HEAD~1"), clone))       # base sem testes: dispensa
+        self.assertFalse(absent("0" * 40, clone))           # base que nao existe: roda
 
     def test_review_events_never_skip_the_required_checks(self):
         # revisao pulava os jobs, e o GitHub conta check obrigatorio pulado como aprovado

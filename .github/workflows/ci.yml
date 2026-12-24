@@ -50,6 +50,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CI_BRANCH: ${{ github.event.pull_request.head.ref }}
           CI_PR_TITLE: ${{ github.event.pull_request.title }}
+          # so no push: em PR atualizado `before` e o commit anterior do proprio PR, nao a base
+          BASE_SHA: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
           if [ -n "$PR_NUMBER" ]; then
             # previous_filename: arquivo movido para src/ conta tambem pela origem
@@ -58,7 +60,8 @@ jobs:
             git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" 2>/dev/null || git ls-files > "$RUNNER_TEMP/changed.txt"
           fi
           # testes do produto na base e no resultado: apagar os testes num PR nao dispensa; falha do git = lista vazia = roda
-          { git ls-tree --name-only HEAD^1 tests/ && git ls-tree --name-only HEAD tests/; } > "$RUNNER_TEMP/tree.txt" || : > "$RUNNER_TEMP/tree.txt"
+          # BASE_SHA = base do evento (HEAD^1 so serve no commit de merge do PR: em rebase e o penultimo commit)
+          { { [ -z "$BASE_SHA" ] || git fetch -q --depth=1 origin "$BASE_SHA"; } && git ls-tree --name-only "${BASE_SHA:-HEAD^1}" tests/ && git ls-tree --name-only HEAD tests/; } > "$RUNNER_TEMP/tree.txt" || : > "$RUNNER_TEMP/tree.txt"
           python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --tree-file "$RUNNER_TEMP/tree.txt" --github-output
       - name: branch-protection (regras ativas da main)
         if: ${{ !cancelled() }}
@@ -134,7 +137,8 @@ jobs:
     # INFORMATIVO (nao e check obrigatorio): mostra se a Factory roda em macOS e Windows nativo
     needs: travas
     # PR: so Windows, e so quando a mudanca nao e so de produto. Manual e semanal: os dois. Push em main: nenhum.
-    if: ${{ always() && github.event_name != 'push' && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_cross_platform == 'false') }}
+    # !cancelled() e nao always(): com always() a execucao antiga ignora o cancelamento e segura a fila do CI novo
+    if: ${{ !cancelled() && github.event_name != 'push' && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_cross_platform == 'false') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     # so em PR: falha semanal ou manual precisa aparecer vermelha
