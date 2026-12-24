@@ -4,16 +4,17 @@ Tres workflows em `.github/workflows/`. Nenhum deles mescla, aprova ou tira PR d
 
 | Workflow | Quando roda | O que faz | Permissoes |
 |---|---|---|---|
-| `ci.yml` | PR aberto/atualizado, push em `main`, manual, semanal | `travas` (identifica o que mudou, `branch-protection`, `workflow-lint`, `wiki-check`), `factory-tests` e `product-tests` (replay deterministico 0-token desktop/mobile, console/JS/overflow/a11y e artefato `client-agent-screenshots` com `*.png`, sem video) | `contents: read`; **sem segredos** |
+| `ci.yml` | PR aberto/atualizado, push em `main`, manual, semanal | `travas` (identifica o que mudou, `branch-protection`, `workflow-lint`, `wiki-check`), `factory-tests` e `product-tests` (testes da interface e da leitura do quadro; ver abaixo) | `contents: read`; **sem segredos** |
 | `post-merge.yml` | PR **mesclado** (`closed` + `merged == true`) | identifica card e tipo de mudanca pela API do PR, reexecuta as verificacoes no commit de merge e **comenta no PR com a URL da execucao** (PR de fork: so no resumo da execucao, pois o token e somente leitura) | `contents: read`, `pull-requests: write` |
 | `openwiki-update.yml` | push em `main` que muda algo **fora** de `openwiki/` | se a wiki ficou desatualizada **e** ha chave de provedor, roda `openwiki code --update --print` e abre um PR **em rascunho** so com `openwiki/` | `contents: write`, `pull-requests: write` (so este job) |
 
 ## Como o workflow "identifica" (`factory/ci_identify.py`)
 
 - **Card**: a branch exata `factory/FF-NNN` tem prioridade; senao o primeiro `FF-NNN` do titulo (fallback so indicativo).
-- **Tipo de mudanca** (por caminho): `wiki` (`openwiki/`), `workflows` (`.github/`), `agents` (`.claude/`, `.cursor/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`), `factory` (`factory/`, `tools/review_rules*`, testes da fabrica), `product` (`src/`, `tests/test_orders*`, `tests/test_product_*`), `docs` (`docs/`, `README.md`), `other`.
-- **O que roda**: `travas` sempre, com os quatro passos rodando mesmo se um falhar (`wiki-check` valida JSON, frontmatter e manifesto da wiki). `factory-tests` nunca e dispensado. Em PR, `product-tests` e dispensado quando a mudanca e so de docs/wiki, e `cross-platform` roda so o Windows, dispensado quando a mudanca e so de produto (com ou sem docs/wiki). **Pulado conta como aprovado** em check obrigatorio, por isso a dispensa exige `false` explicito e identificacao com sucesso; push em `main` roda tudo menos `cross-platform`, execucao manual e semanal (segunda, 06:00 UTC) rodam tudo (salvo testes do produto ausentes, abaixo), e o `post-merge` sempre roda os testes da fabrica.
-- **Testes do produto ausentes**: enquanto `tests/` nao tiver `test_orders*` nem `test_product_*`, `product-tests` fica **pulado** em todo evento, com aviso no `travas` e no comentario do `post-merge`. Vale `NOT_RUN`, nunca `PASS`, e o card nao chega a `aceito`. A ausencia e conferida na base **e** no resultado: um PR que apaga os testes roda o job e falha. No push e no `post-merge` a base vem do evento, porque num rebase de varios commits `HEAD^1` nao e a base. Basta um desses arquivos existir para o check voltar a valer. Codigo de produto sem teste nao e barrado por esta regra.
+- **Tipo de mudanca** (por caminho): `wiki` (`openwiki/`), `workflows` (`.github/`), `agents` (`.claude/`, `.cursor/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`), `factory` (`factory/`, `tools/review_rules*`, testes da fabrica), `product` (`apps/`, `packages/`, `infra/`, `src/`, `tests/test_orders*`, `tests/test_product_*`), `docs` (`docs/`, `README.md`), `other`.
+- **O que roda**: `travas` sempre, com os quatro passos rodando mesmo se um falhar (`wiki-check` valida JSON, frontmatter e manifesto da wiki). `factory-tests` nunca e dispensado. Em PR, `product-tests` e dispensado quando a mudanca e so de docs/wiki, e `cross-platform` roda so o Windows, dispensado quando a mudanca e so de produto (com ou sem docs/wiki). **Pulado conta como aprovado** em check obrigatorio, por isso a dispensa exige `false` explicito e identificacao com sucesso; push em `main` roda tudo menos `cross-platform`, execucao manual e semanal (segunda, 06:00 UTC) rodam tudo, e o `post-merge` sempre roda os testes da fabrica.
+- **Lista de arquivos vazia** (desconhecida) roda o `product-tests`. Apagar testes num PR nao dispensa: o caminho apagado continua na lista e nao e docs/wiki.
+- **O que o `product-tests` cobre**: a suite completa de `apps/web` (projetos `unit` e `browser`, este em Chromium headless) e os testes de `apps/server/src/factory` (leitura do quadro). **Fica fora** e vale `NOT_RUN`: os demais testes de `apps/server`, o desktop, o mobile, os testes de `packages/` e `infra/` e o projeto `render-scenarios` de `apps/web`. Uma mudanca ali roda o job, mas o verde nao prova essa parte. Os tres comandos rodam mesmo se um falhar; qualquer falha, ou um comando que nao ache teste, deixa o job vermelho. O job usa a imagem fixa `ubuntu-24.04`, porque o Playwright instalado nao tem Chromium para o `ubuntu-26.04`.
 - **Deriva da wiki**: se codigo/agentes/fabrica mudaram desde o `gitHead` de `openwiki/.last-update.json`, o `openwiki-update` entra em acao.
 - **Seguranca das saidas**: titulo e branch do PR sao entrada nao confiavel. Chegam por `env:` (nunca interpolados em `run:`) e so saem como valores de dominio fechado (card validado por regex, categorias fixas, booleanos). O `workflow-lint` impede regressao dessa regra.
 
@@ -27,13 +28,13 @@ O passo `branch-protection` do job `travas` le `GET /repos/{o}/{r}/rules/branche
 
 ## Do CI para a Factory: evidencia `ci`
 
-A Factory nao executa nada; o CI executa. O comentario do `post-merge` traz a URL da execucao e, quando `product-tests` passou e o card foi identificado, o comando pronto:
+A Factory nao executa nada; o CI executa. O `post-merge` nao executa os testes do produto: o comentario dele diz `NOT_RUN` para `product-tests` e aponta o workflow `ci` na `main`. Com a URL de uma execucao do `ci` em que o `product-tests` passou:
 
 ```bash
 python3 factory/factory.py evidence FF-004 --check product-tests --status PASS --kind ci --ref https://github.com/<o>/<r>/actions/runs/<id>
 ```
 
-A entrega `pr` exige antes o check `ci-pr` do SHA final, registrado pelo chief-of-staff com o card em `review` (`product-tests` sozinho nao libera): `evidence <id> --check ci-pr --status PASS --kind ci --ref <URL da execucao>`. Vale PASS so com todos os checks obrigatorios em `success`; `product-tests` pulado so quando a identificacao do `travas` o dispensou; `cancelled` nao conta.
+A entrega `pr` exige antes o check `ci-pr` do SHA final, registrado pelo chief-of-staff com o card em `review` (`product-tests` sozinho nao libera): `evidence <id> --check ci-pr --status PASS --kind ci --ref <URL da execucao>`. Vale PASS so com todos os checks obrigatorios em `success`; `product-tests` pulado so quando a identificacao do `travas` o dispensou (PR so de docs/wiki); `cancelled` nao conta.
 
 So `kind` `ci`/`observed` com URL valida contam como execucao: com isso o desfecho de um card pode deixar de ser `aceito-com-ressalvas`. O QA pode obter a mesma URL por `gh api repos/<o>/<r>/commits/<sha>/check-runs` (somente leitura). **Atencao:** `kind: ci` prova que a referencia e uma URL valida, nao que o CI existe: confira o link.
 

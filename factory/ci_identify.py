@@ -8,7 +8,7 @@ Usado pelos workflows (.github/workflows/*.yml) e testado localmente. Regras de 
   * nao executa nada e nao escreve fora do arquivo de saida pedido.
 
 Comandos:
-  identify    --branch B --title T [--paths-file F] [--tree-file F]
+  identify    --branch B --title T [--paths-file F]
                                                       -> JSON (e key=value em --github-output)
   wiki-check  [--root R]                              -> valida a wiki gerada pelo OpenWiki (JSON/frontmatter)
   wiki-drift  [--root R] [--head SHA] [--paths-file F]-> a wiki esta desatualizada em relacao ao codigo?
@@ -35,7 +35,7 @@ CATEGORIES = [
                  "tests/test_branch_wall", "tests/test_cursor_adapt", "tests/test_ingest_review",
                  "tests/test_ocr_delegate", "tests/test_prd_padrao", "tests/test_retro",
                  "tests/test_review_rules", "tests/test_strict_allowlist", "tests/test_team_setup")),
-    ("product", ("src/", "tests/test_orders", "tests/test_product_")),
+    ("product", ("apps/", "packages/", "infra/", "src/", "tests/test_orders", "tests/test_product_")),
     ("docs", ("docs/", "readme.md")),
 ]
 # o que, se mudar, deixa a wiki gerada potencialmente desatualizada
@@ -63,27 +63,18 @@ def card_from(branch, title):
     return m.group(0) if m else ""
 
 
-def product_tests_absent(tree):
-    """`tree`: arquivos de tests/ na base E no resultado. Lista vazia = desconhecida = nao dispensa."""
-    tree = [p for p in tree if p.strip()]
-    return bool(tree) and not any(categorize(p) == "product" for p in tree)
-
-
-def identify(paths, branch="", title="", tree=()):
+def identify(paths, branch="", title=""):
     paths = [norm(p) for p in paths if p.strip()]
     kinds = sorted({categorize(p) for p in paths})
-    substantive = [k for k in kinds if k not in ("wiki", "docs")]
-    absent = product_tests_absent(tree)
+    only_docs = bool(kinds) and set(kinds) <= {"wiki", "docs"}
     return {
         "card": card_from(branch, title),
         "kinds": kinds,
         "files": len(paths),
         "only_wiki": kinds == ["wiki"],
-        "only_docs": bool(kinds) and set(kinds) <= {"wiki", "docs"},
-        # produto muda ou coisa que o afeta -> roda os testes do produto; mudanca so de docs/wiki dispensa
-        # (ou enquanto o repositorio nao tem testes do produto: o job fica pulado, e pulado = NOT_RUN)
-        "run_product_tests": bool(substantive) and not absent,
-        "product_tests_absent": absent,
+        "only_docs": only_docs,
+        # so mudanca de docs/wiki dispensa os testes do produto; lista vazia (desconhecida) roda
+        "run_product_tests": not only_docs,
         # dispensa so PR de produto (com ou sem docs/wiki); lista vazia, sem produto ou com outra coisa = roda
         "run_cross_platform": not ("product" in kinds and set(kinds) <= {"product", "docs", "wiki"}),
         "touches_workflows": "workflows" in kinds,
@@ -98,7 +89,7 @@ def github_output_lines(info):
         "card": info["card"] if CARD_RE.fullmatch(info["card"] or "") else "",
         "kinds": ",".join(k for k in info["kinds"] if re.fullmatch(r"[a-z]+", k)),
     }
-    for k in ("only_wiki", "only_docs", "run_product_tests", "product_tests_absent", "run_cross_platform", "touches_workflows", "touches_agents", "wiki_refresh"):
+    for k in ("only_wiki", "only_docs", "run_product_tests", "run_cross_platform", "touches_workflows", "touches_agents", "wiki_refresh"):
         safe[k] = "true" if info[k] else "false"
     return [f"{k}={v}" for k, v in safe.items()]
 
@@ -165,20 +156,17 @@ def render_report(event, card, kinds, results, run_url, flags):
              f"**Card:** {card or 'nao identificado'} | **Tipos de mudanca:** {', '.join(kinds) or 'nenhum'}", "",
              "| Verificacao | Resultado |", "|---|---|"]
     # lint e wiki: passos do post-merge
-    names = {"factory": "factory-tests (travas da fabrica)", "product": "product-tests (produto)",
+    names = {"factory": "factory-tests (travas da fabrica)",
              "lint": "workflow-lint (seguranca dos workflows)", "wiki": "wiki-check (integridade da wiki)"}
     for key, label in names.items():
         if key in res:
-            text = RESULTS[res[key]]
-            if key == "product" and flags.get("product_tests_absent") and res[key] in ("skipped", ""):
-                text = "NOT_RUN: testes do produto ausentes"
-            lines.append(f"| {label} | [{icon(res[key])}] {text} |")
+            lines.append(f"| {label} | [{icon(res[key])}] {RESULTS[res[key]]} |")
+    # o post-merge nao executa os testes do produto, entao nunca os da como aprovados
+    lines.append("| product-tests (produto) | [--] NOT_RUN aqui: rodam no workflow CI, no push para a main |")
     lines.append("")
     if run_url:
-        lines.append(f"Execucao: {run_url}")
-        if res.get("product") == "success" and card:
-            lines += ["", "**Evidencia para a Factory** (tipo `ci`, com URL observavel). Para registrar no card:",
-                      "```", f"python3 factory/factory.py evidence {card} --check product-tests --status PASS --kind ci --ref {run_url}", "```"]
+        ci_url = run_url.split("/actions/")[0] + "/actions/workflows/ci.yml?query=branch%3Amain"
+        lines += [f"Execucao: {run_url}", f"Testes do produto (CI da main): {ci_url}"]
     if flags.get("touches_workflows"):
         lines += ["", "**Atencao:** este PR altera `.github/` (workflows). Revise manualmente: workflows sao superficie de escrita e de segredos."]
     if flags.get("touches_agents"):
@@ -205,16 +193,6 @@ def emit_github_output(lines):
             f.write("\n".join(lines) + "\n")
 
 
-def warn_product_tests_absent():
-    """Aviso na execucao e no resumo: dispensa nunca e silenciosa."""
-    text = "Testes do produto ausentes: product-tests foi dispensado e vale NOT_RUN, nao PASS."
-    print(f"::warning title=product-tests NOT_RUN::{text}", file=sys.stderr)
-    out = os.environ.get("GITHUB_STEP_SUMMARY")
-    if out:
-        with open(out, "a", encoding="utf-8") as f:
-            f.write(f"**product-tests: NOT_RUN.** {text}\n\n")
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ci_identify")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -222,7 +200,6 @@ def main(argv=None):
     a.add_argument("--branch", default=os.environ.get("CI_BRANCH", ""))
     a.add_argument("--title", default=os.environ.get("CI_PR_TITLE", ""))
     a.add_argument("--paths-file")
-    a.add_argument("--tree-file")
     a.add_argument("--github-output", action="store_true")
     w = sub.add_parser("wiki-check")
     w.add_argument("--root", default=".")
@@ -231,9 +208,9 @@ def main(argv=None):
     r.add_argument("--card", default="")
     r.add_argument("--kinds", default="")
     r.add_argument("--run-url", default="")
-    for k in ("factory", "product", "lint", "wiki"):
+    for k in ("factory", "lint", "wiki"):
         r.add_argument(f"--{k}")
-    for k in ("touches-workflows", "touches-agents", "wiki-refresh", "product-tests-absent"):
+    for k in ("touches-workflows", "touches-agents", "wiki-refresh"):
         r.add_argument(f"--{k}", default="false")
     d = sub.add_parser("wiki-drift")
     d.add_argument("--root", default=".")
@@ -243,18 +220,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     if args.cmd == "identify":
-        tree = read_paths(args.tree_file) if args.tree_file else ()
-        info = identify(read_paths(args.paths_file), args.branch, args.title, tree)
+        info = identify(read_paths(args.paths_file), args.branch, args.title)
         print(json.dumps(info, ensure_ascii=False))
         if args.github_output:
             emit_github_output(github_output_lines(info))
-            if info["product_tests_absent"]:
-                warn_product_tests_absent()
         return 0
     if args.cmd == "report":
-        results = {k: getattr(args, k) for k in ("factory", "product", "lint", "wiki")
+        results = {k: getattr(args, k) for k in ("factory", "lint", "wiki")
                    if getattr(args, k) is not None}
-        flags = {k.replace("-", "_"): getattr(args, k.replace("-", "_")) == "true" for k in ("touches-workflows", "touches-agents", "wiki-refresh", "product-tests-absent")}
+        flags = {k.replace("-", "_"): getattr(args, k.replace("-", "_")) == "true" for k in ("touches-workflows", "touches-agents", "wiki-refresh")}
         sys.stdout.write(render_report(args.event, args.card, [k for k in args.kinds.split(",") if k], results, args.run_url, flags))
         return 0
     if args.cmd == "wiki-check":

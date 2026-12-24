@@ -9,6 +9,8 @@ Regras (cada uma nasceu de um risco real de workflow como porta para furar os ga
       e nome do PR/commit devem entrar por `env:` e ser lidos como "$VAR";
   W5  sem auto-merge nem aprovacao automatica de PR (`gh pr merge`, `--auto`, `enable-auto-merge`, `--approve`);
   W6  PR aberto por workflow sempre como rascunho (`draft: true`) e `add-paths` restrito (sem `.github`).
+As mesmas regras valem para as acoes locais (.github/actions/**/action.y*ml), menos a W2: acao composta nao tem
+`permissions:`.
 Saida: JSON com os problemas; exit 1 se houver algum.
 """
 import json
@@ -92,13 +94,13 @@ def _step_bounds(lines, idx):
     return start, end
 
 
-def lint(text, name="workflow"):
+def lint(text, name="workflow", top_permissions=True):
     problems = []
     text = strip_comments(text)
     lines = text.splitlines()
     if re.search(r"\bpull_request_target\b", text):
         problems.append(f"{name}: W3 usa pull_request_target")
-    if not re.search(r"^permissions\s*:", text, re.M):
+    if top_permissions and not re.search(r"^permissions\s*:", text, re.M):
         problems.append(f"{name}: W2 sem `permissions:` no topo")
     for i, line in enumerate(lines, 1):
         m = USES_RE.match(line)
@@ -144,9 +146,10 @@ def lint(text, name="workflow"):
 
 def lint_dir(root="."):
     problems, files = [], sorted(Path(root, ".github", "workflows").glob("*.y*ml"))
-    for f in files:
-        problems += lint(f.read_text(encoding="utf-8"), str(f.relative_to(root)))
-    return {"ok": not problems, "files": [str(f.relative_to(root)) for f in files], "problems": problems}
+    actions = sorted(Path(root, ".github", "actions").rglob("action.y*ml"))
+    for f in files + actions:
+        problems += lint(f.read_text(encoding="utf-8"), str(f.relative_to(root)), top_permissions=f in files)
+    return {"ok": not problems, "files": [str(f.relative_to(root)) for f in files + actions], "problems": problems}
 
 
 def main(argv=None):

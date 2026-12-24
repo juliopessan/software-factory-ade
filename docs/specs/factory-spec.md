@@ -71,7 +71,7 @@ Nenhuma coluna, gate ou comando de card muda; muda so o momento em que issue e P
 1. `build`: o builder entrega dentro das fatias.
 2. `integrations` abre a issue e o PR **em rascunho** (head = branch do card, base = branch padrao; PR empilhado: base = branch do pai).
 3. O CI roda sobre o PR.
-4. `qa` e `security` leem os check-runs do PR (somente leitura) e registram `kind=ci` com a URL do job. `PASS` so com `conclusion=success` da execucao valida; execucao `cancelled` nao conta; o log diz se o teste rodou ou foi pulado (pulado = `NOT_RUN`). Quando necessario, o `chief-of-staff` tambem aciona o `client-agent` (sob demanda, caixa-preta) para analisar **somente screenshots** (sem videos) publicados como artefato `client-agent-screenshots`; `FAIL` segue o mesmo loop de `rework` (max 2).
+4. `qa` e `security` leem os check-runs do PR (somente leitura) e registram `kind=ci` com a URL do job. `PASS` so com `conclusion=success` da execucao valida; execucao `cancelled` nao conta; o log diz se o teste rodou ou foi pulado (pulado = `NOT_RUN`). Quando necessario, o `chief-of-staff` tambem aciona o `client-agent` (sob demanda, caixa-preta) para analisar **somente screenshots** (sem videos) de execucao observada (o CI deste repositorio nao publica screenshots); `FAIL` segue o mesmo loop de `rework` (max 2).
 5. `docs` (OpenWiki) roda **depois do QA**; as paginas entram no mesmo PR (push na branch do card).
 6. `review`, entrega e promocao do PR: sem parar no terminal, apos o push final das paginas do `docs` o orquestrador espera o CI do SHA final, registra `evidence <id> --check ci-pr --status PASS --kind ci --ref <URL da execucao>`, registra `delivery` (`--kind pr`), promove o PR de rascunho a pronto para revisao (`gh pr ready`) e suspende o **gate 2** (`merge`). A pessoa revisa e mescla apenas no GitHub (a Factory nao tem merge).
 7. Apos o merge real no GitHub, o orquestrador registra o **gate 2** (`merge`, com `--by` = login do GitHub de quem mesclou) e o **gate 3** (`release`), fechando o card em `done`.
@@ -119,7 +119,7 @@ Riscos desta ordem:
 | Execucao real de testes | `evidence --kind ci --ref <URL da execucao>` | | | CI: `product-tests`/`factory-tests` (ver `ci-cd.md`) |
 | Docs (OpenWiki) atuam DEPOIS do QA | `docs_after_qa`: `plan` exige a fatia `docs:openwiki/`; `move review` exige `openwiki-update` do papel `docs`, mais novo que o ultimo QA/Security/Client-Agent; `ingest` do docs so com o card em `qa` | `scope_guard`: com o card em `qa` so se escreve na fatia de dono `docs`; em `build` so nas fatias de codigo | | `openwiki_*` (MCP) so no agente `docs` |
 | Efeitos do OpenWiki fora de `openwiki/` | `wiki-clean <id>` (em `qa`/`review`, antes do commit das paginas) desfaz `AGENTS.md`, o bloco `OPENWIKI` do `CLAUDE.md` e o workflow `openwiki-update.yml`, preservando edicao propria; rc 1 com conflito, sem worktree, em coluna errada ou em falha do git; nao desfaz o que ja foi commitado | | | |
-| `client-agent` (sob demanda, so screenshots) | `ROLES` inclui `client-agent`; `ROLE_PASS_KINDS` exige `ci`/`observed` com URL real; `docs_gate` exige docs mais novo | sem Write/Edit; `bash_guard` estrito somente leitura | | `product-tests` publica artefato `client-agent-screenshots` (`*.png`, sem video) |
+| `client-agent` (sob demanda, so screenshots) | `ROLES` inclui `client-agent`; `ROLE_PASS_KINDS` exige `ci`/`observed` com URL real; `docs_gate` exige docs mais novo | sem Write/Edit; `bash_guard` estrito somente leitura | | o CI nao publica screenshots neste repositorio |
 
 ### Cobertura e posicao da revisao (FF-002)
 
@@ -140,14 +140,14 @@ Uma checagem nova com o mesmo nome **substitui** a anterior (FAIL corrigido deix
 
 **Regua.** FAIL e rework so com achado `blocker` (critical) ou `high` REAL, com caso concreto que reproduz, ou check obrigatorio da CI vermelho; `medium`, `low` e `info` vao em `findings`, viram pendencia (`followup`) e nunca reprovam nem abrem rodada. Criterio de aceite nao cumprido e `high`; `high` verdadeiro nao e rebaixado para passar.
 
-`ci-pr` PASS (`kind=ci`, URL da execucao do SHA final, registrado pelo chief-of-staff) = todos os checks obrigatorios (`travas`, `factory-tests`, `product-tests`) com `success`. `product-tests` pulado so vale quando a identificacao do job `travas` o dispensou (so docs/wiki, ou testes do produto ausentes na base e no resultado; ver `ci-cd.md`) e continua `NOT_RUN`; `factory-tests` roda em todo PR; `cancelled` nao conta.
+`ci-pr` PASS (`kind=ci`, URL da execucao do SHA final, registrado pelo chief-of-staff) = todos os checks obrigatorios (`travas`, `factory-tests`, `product-tests`) com `success`. `product-tests` pulado so vale quando a identificacao do job `travas` o dispensou (PR so de docs/wiki; ver `ci-cd.md`) e continua `NOT_RUN`; `factory-tests` roda em todo PR; `cancelled` nao conta.
 
 Desfecho (calculado, nunca digitado):
 - `reprovado`: existe FAIL vigente (o card nao fecha; use `rework` ou bloqueie).
 - `aceito`: `product-tests` em PASS com `ci`/`observed` **e** nenhum NOT_RUN. Abrir PR ou passar lint nao prova o produto.
 - `aceito-com-ressalvas`: todo o resto (inclui "so lido, nada executado").
 
-Verificacao ao vivo do produto de exemplo: `tests.test_product_live` sobe o servidor real e confronta as entradas `via: http` de `docs/specs/feature-map.json`. `tests.test_product_screen` abre a tela no Chromium quando o pacote `playwright` esta instalado; sem ele o discover pula, e com `FACTORY_SCREEN=required` a ausencia falha em vez de pular. O job `product-tests` instala o Playwright 1.65.2 (o 1.55.0 nao tem Chromium para o ubuntu 26.04 do `ubuntu-latest`), sobe o Chromium e roda o mapa e a tela com `FACTORY_SCREEN=required`. Rota publicada em `server.py` ou campo `<input>` da tela sem entrada no mapa falha o teste. Nao viram PASS so por existirem: falta `--ref` com URL (`kind=observed` ou `ci`).
+Verificacao ao vivo do produto de exemplo: `tests.test_product_live` sobe o servidor real e confronta as entradas `via: http` de `docs/specs/feature-map.json`. `tests.test_product_screen` abre a tela no Chromium quando o pacote `playwright` esta instalado; sem ele o discover pula, e com `FACTORY_SCREEN=required` a ausencia falha em vez de pular. Rota publicada em `server.py` ou campo `<input>` da tela sem entrada no mapa falha o teste. Esses testes dependem do produto de exemplo (`src/`), que este repositorio nao tem, e o CI nao os roda: o job `product-tests` cobre a suite completa de `apps/web` (unitarios e Chromium) e os testes de `apps/server/src/factory`; os demais testes de `apps/server`, o desktop e o mobile ficam fora e valem `NOT_RUN` (ver `ci-cd.md`). Nao viram PASS so por existirem: falta `--ref` com URL (`kind=observed` ou `ci`).
 
 ## Onde esta a parede de verdade (e onde esta o cinto de seguranca)
 
