@@ -132,7 +132,7 @@ function EvidenceList({
   return (
     <List items={items}>
       {(evidence, index) => {
-        const view = evidenceView(evidence);
+        const view = evidenceView(evidence, history);
         return (
           <li key={index} className="flex flex-col gap-1">
             <span className="flex flex-wrap items-center gap-2">
@@ -143,9 +143,7 @@ function EvidenceList({
               {[evidence.kind, evidence.by, evidence.ts].filter(Boolean).join(" · ")}
             </span>
             {view.note ? (
-              <span className={view.status === evidence.status ? undefined : "font-medium"}>
-                {view.note}
-              </span>
+              <span className={evidence.stale ? "font-medium" : undefined}>{view.note}</span>
             ) : null}
             {evidence.ref ? <Reference value={evidence.ref} url={httpsUrl(evidence.ref)} /> : null}
           </li>

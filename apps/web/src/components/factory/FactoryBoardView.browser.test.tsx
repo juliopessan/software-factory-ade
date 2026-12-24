@@ -27,6 +27,7 @@ it("shows untrusted text and unproven evidence, and closes the detail on Escape"
               { ...evidence, check: "passed", status: "PASS", stale: false, current: true },
               { ...evidence, check: "outdated", status: "PASS", stale: true, current: true },
               { ...evidence, check: "superseded", status: "PASS", stale: false, current: false },
+              { ...evidence, check: "expired", status: "PASS", stale: true, current: false },
             ],
           }),
         ],
@@ -52,11 +53,14 @@ it("shows untrusted text and unproven evidence, and closes the detail on Escape"
 
   await expect.element(dialog.getByText("vencida: refazer", { exact: true })).toBeVisible();
   const passes = dialog.getByText("PASS", { exact: true }).elements();
-  expect(passes).toHaveLength(2);
-  const [currentPass, oldPass] = passes;
+  expect(passes).toHaveLength(3);
+  const [currentPass, ...oldPasses] = passes;
   expect(currentPass!.className).toContain("success");
-  expect(oldPass!.className).not.toContain("success");
-  expect(oldPass!.querySelector("svg")).toBeNull();
+  for (const oldPass of oldPasses) {
+    expect(oldPass.className).not.toContain("success");
+    expect(oldPass.querySelector("svg")).toBeNull();
+  }
+  await expect.element(dialog.getByText("vencida", { exact: true })).toBeVisible();
   const badge = (status: string) => dialog.getByText(status, { exact: true }).element();
   expect(badge("NOT_RUN").className).not.toBe(currentPass!.className);
   expect(badge("NOT_RUN").className).not.toContain("success");

@@ -84,12 +84,18 @@ const CardFile = Schema.Struct({
 const decodeJson = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const decodeCard = Schema.decodeUnknownExit(CardFile);
 
-// toUpperCase first approximates Python's casefold (ß -> ss).
+// Python's casefold, one character at a time so that no Greek sigma depends on its neighbours.
+// The dotless i folds to itself, and Cherokee folds to upper case.
+const foldCase = (char: string) => {
+  if (char === "ı") return char;
+  if (/\p{Script=Cherokee}/u.test(char)) return char.toUpperCase();
+  return char.toLowerCase().toUpperCase().toLowerCase();
+};
+
+// Same as `slug` in factory/factory.py.
 const checkKey = (check: string) =>
-  check
-    .normalize("NFKC")
-    .toUpperCase()
-    .toLowerCase()
+  Array.from(check.normalize("NFKC"), foldCase)
+    .join("")
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-|-$/g, "");
 
@@ -314,13 +320,19 @@ const make = Effect.gen(function* () {
           const next: Array<NodeFS.FSWatcher> = [];
           let complete = true;
           try {
-            for (const directory of [
-              root,
-              path.join(root, "factory"),
-              path.join(root, "factory", "cards"),
-            ]) {
+            // Each folder with the only entry in it that can change the cards; null for any.
+            for (const [directory, child] of [
+              [root, "factory"],
+              [path.join(root, "factory"), "cards"],
+              [path.join(root, "factory", "cards"), null],
+            ] as const) {
               if (!isDirectory(directory)) break;
-              next.push(NodeFS.watch(directory, signal).on("error", signal));
+              // Moving or removing a watched folder is reported under its own name.
+              const self = path.basename(directory);
+              const onChange = (_event: string, name: string | null) => {
+                if (child === null || name === null || name === child || name === self) signal();
+              };
+              next.push(NodeFS.watch(directory, onChange).on("error", signal));
             }
           } catch {
             complete = false;
