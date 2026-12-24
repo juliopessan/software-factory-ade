@@ -2,6 +2,7 @@ import type { FactoryCard } from "@t3tools/contracts";
 import { useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { Button } from "../ui/button";
 import {
   type AttentionItem,
@@ -16,20 +17,34 @@ import { FactoryCardDetail } from "./FactoryCardDetail";
 export function FactoryBoardView({ board }: { board: FactoryReadyBoard }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showEmpty, setShowEmpty] = useState(false);
-  const [now] = useState(() => Date.now());
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   const attention = buildAttention(board);
   const columns = groupByColumn(board.cards);
   const emptyCount = columns.filter((column) => column.cards.length === 0).length;
   const selected = board.cards.find((card) => card.id === selectedId) ?? null;
+  // Forget a card that left the board, so the detail does not reopen by itself when it returns.
+  if (selectedId !== null && selected === null) setSelectedId(null);
 
   return (
     <>
+      {board.omitted > 0 ? (
+        <p role="status" className="rounded-lg border p-3 text-sm">
+          {board.omitted === 1
+            ? "1 arquivo de card ficou"
+            : `${board.omitted} arquivos de card ficaram`}{" "}
+          fora da leitura por causa do limite. O quadro e a lista podem estar incompletos.
+        </p>
+      ) : null}
       <section aria-labelledby="factory-attention" className="flex flex-col gap-3">
         <h2 id="factory-attention" className="font-semibold text-base">
           Precisa de você
         </h2>
         {attention.length === 0 ? (
-          <p className="text-muted-foreground text-sm">Nada depende de você agora</p>
+          <p className="text-muted-foreground text-sm">
+            {board.omitted > 0
+              ? "Nada depende de você nos cards lidos"
+              : "Nada depende de você agora"}
+          </p>
         ) : (
           <ul className="flex flex-col gap-2">
             {attention.map((item) => (
@@ -136,7 +151,7 @@ function AttentionRow({ item }: { item: AttentionItem }) {
               {item.kind === "merge"
                 ? item.url
                   ? "Aguardando sua revisão e merge do PR."
-                  : "Aguardando sua revisão, mas o endereço do PR não é https."
+                  : `Aguardando sua revisão, mas o endereço não é de um PR do GitHub: ${item.address}`
                 : item.kind === "blocked"
                   ? `Bloqueado: ${item.reason}`
                   : `Pendência: ${item.text}`}
@@ -152,7 +167,7 @@ function AttentionRow({ item }: { item: AttentionItem }) {
         >
           Abrir PR no GitHub
         </Button>
-      ) : item.kind === "blocked" ? (
+      ) : item.kind === "blocked" && item.prompt ? (
         <CopyButton label="Copiar pedido de desbloqueio" value={item.prompt} />
       ) : item.kind === "followup" && item.command ? (
         <CopyButton label="Copiar comando que fecha" value={item.command} />

@@ -24,17 +24,22 @@ it("shows untrusted text and unproven evidence, and closes the detail on Escape"
           factoryCard({
             title: TITLE,
             evidence: [
-              { ...evidence, check: "passed", status: "PASS", stale: false },
-              { ...evidence, check: "outdated", status: "PASS", stale: true },
+              { ...evidence, check: "passed", status: "PASS", stale: false, current: true },
+              { ...evidence, check: "outdated", status: "PASS", stale: true, current: true },
+              { ...evidence, check: "superseded", status: "PASS", stale: false, current: false },
             ],
           }),
         ],
         unreadable: [{ fileName: "FF-002.json", reason: "invalid-card" }],
+        omitted: 3,
       }}
     />,
   );
 
   await expect.element(screen.getByText("Arquivo de card ilegível: FF-002.json")).toBeVisible();
+  await expect
+    .element(screen.getByText(/^3 arquivos de card ficaram fora da leitura/))
+    .toBeVisible();
   const card = screen.getByRole("button", { name: /FF-001/ });
   await expect.element(card.getByText(TITLE, { exact: true })).toBeVisible();
 
@@ -45,9 +50,15 @@ it("shows untrusted text and unproven evidence, and closes the detail on Escape"
   expect(document.querySelector('img[alt="injected"]')).toBeNull();
   expect(dialog.element().querySelector("a")).toBeNull();
 
-  const badge = (status: string) => dialog.getByText(status, { exact: true }).element();
   await expect.element(dialog.getByText("vencida: refazer", { exact: true })).toBeVisible();
-  expect(badge("NOT_RUN").className).not.toBe(badge("PASS").className);
+  const passes = dialog.getByText("PASS", { exact: true }).elements();
+  expect(passes).toHaveLength(2);
+  const [currentPass, oldPass] = passes;
+  expect(currentPass!.className).toContain("success");
+  expect(oldPass!.className).not.toContain("success");
+  expect(oldPass!.querySelector("svg")).toBeNull();
+  const badge = (status: string) => dialog.getByText(status, { exact: true }).element();
+  expect(badge("NOT_RUN").className).not.toBe(currentPass!.className);
   expect(badge("NOT_RUN").className).not.toContain("success");
 
   // The page's Escape leaves /factory only for a key the detail did not claim.

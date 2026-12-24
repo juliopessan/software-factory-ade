@@ -2,7 +2,7 @@ import type { FactoryCard } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
-import { evidenceView, httpsUrl } from "./factoryBoard.logic";
+import { evidenceView, httpsUrl, pullRequestUrl } from "./factoryBoard.logic";
 import { COLUMN_LABELS, EvidenceBadge, GateBadges } from "./factoryBadges";
 
 export function FactoryCardDetail({
@@ -61,25 +61,11 @@ function CardDetailBody({ card }: { card: FactoryCard }) {
             )}
           </List>
         </Section>
-        <Section title="Evidências">
-          <List items={card.evidence}>
-            {(evidence, index) => {
-              const view = evidenceView(evidence);
-              return (
-                <li key={index} className="flex flex-col gap-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <EvidenceBadge status={view.status} />
-                    {evidence.check}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {[evidence.kind, evidence.by, evidence.ts].filter(Boolean).join(" · ")}
-                  </span>
-                  {view.note ? <span>{view.note}</span> : null}
-                  {evidence.ref ? <Reference value={evidence.ref} /> : null}
-                </li>
-              );
-            }}
-          </List>
+        <Section title="Evidência vigente">
+          <EvidenceList items={card.evidence.filter((evidence) => evidence.current)} />
+        </Section>
+        <Section title="Histórico">
+          <EvidenceList items={card.evidence.filter((evidence) => !evidence.current)} history />
         </Section>
         <Section title="Entregas">
           <List items={card.deliveries}>
@@ -87,7 +73,14 @@ function CardDetailBody({ card }: { card: FactoryCard }) {
               <li key={index}>
                 {delivery.kind} · {delivery.current ? "atual" : "anterior"} · {delivery.ts}
                 <br />
-                <Reference value={delivery.url} />
+                <Reference
+                  value={delivery.url}
+                  url={
+                    delivery.kind === "pr" || delivery.kind === "draft-pr"
+                      ? pullRequestUrl(delivery.url)
+                      : httpsUrl(delivery.url)
+                  }
+                />
               </li>
             )}
           </List>
@@ -129,8 +122,40 @@ function List<T>({
   return <ul className="flex flex-col gap-2">{items.map(children)}</ul>;
 }
 
-function Reference({ value }: { value: string }) {
-  const url = httpsUrl(value);
+function EvidenceList({
+  items,
+  history = false,
+}: {
+  items: FactoryCard["evidence"];
+  history?: boolean;
+}) {
+  return (
+    <List items={items}>
+      {(evidence, index) => {
+        const view = evidenceView(evidence);
+        return (
+          <li key={index} className="flex flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <EvidenceBadge status={view.status} history={history} />
+              {evidence.check}
+            </span>
+            <span className="text-muted-foreground">
+              {[evidence.kind, evidence.by, evidence.ts].filter(Boolean).join(" · ")}
+            </span>
+            {view.note ? (
+              <span className={view.status === evidence.status ? undefined : "font-medium"}>
+                {view.note}
+              </span>
+            ) : null}
+            {evidence.ref ? <Reference value={evidence.ref} url={httpsUrl(evidence.ref)} /> : null}
+          </li>
+        );
+      }}
+    </List>
+  );
+}
+
+function Reference({ value, url }: { value: string; url: string | null }) {
   return url ? (
     <a
       className="underline underline-offset-2"
