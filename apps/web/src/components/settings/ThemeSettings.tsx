@@ -26,6 +26,7 @@ import {
   EMBER_THEME,
   GROVE_THEME,
   IRIS_THEME,
+  LEDGER_THEME,
   OCEAN_THEME,
 } from "../../themePalette";
 import {
@@ -55,6 +56,7 @@ import {
 import { ThemeWireframe } from "./ThemeWireframe";
 
 const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
+  LEDGER_THEME,
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,

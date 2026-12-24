@@ -30,6 +30,13 @@ Os 24 workflows foram movidos de `.github/workflows/` para `.github/workflows-up
 
 Três testes que leem esses arquivos e o `knip.jsonc` apontam para a pasta nova. Os documentos do T3 (`docs/operations/`, `infra/relay/README.md`) ainda citam o caminho antigo. Ativar um workflow é movê-lo de volta, depois de revisar gatilhos, permissões e segredos.
 
+### Visual próprio (web e desktop)
+
+- **Nome:** `packages/shared/src/productName.ts` é o ponto único. O título, a abertura e o manifesto são estáticos, e `apps/web/src/branding.test.ts` falha se divergirem. Textos internos e o app mobile ainda dizem "T3 Code".
+- **Identidade técnica mantida:** `t3code://`, `com.t3tools`, `~/.t3` e o nome nativo do Electron. No macOS, a chave das credenciais salvas depende desse nome.
+- **Tema Ledger:** fica em `packages/shared/src/themePalettes.ts` e é o padrão de quem ainda não escolheu tema. `apps/web/index.html` repete as cores e o padrão para a abertura, com paridade testada em `themeBoot.test.ts`.
+- **Verbos e tempo de pensamento:** `apps/web/src/components/chat/thinkingStatus.ts`.
+
 ### O que ficou como estava e merece atenção
 
 - `.task-cache.json` aponta para o cache remoto privado do T3. Sem credencial, o build usa só o cache local.

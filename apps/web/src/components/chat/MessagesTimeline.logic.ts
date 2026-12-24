@@ -44,6 +44,7 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
+import { THINKING_LABEL, thoughtLabel } from "./thinkingStatus";
 import {
   type ChatMessage,
   type ProposedPlan,
@@ -98,7 +99,8 @@ function workEntryIsActiveTurnActivity(entry: WorkLogEntry): boolean {
 }
 
 function singleToolCallLabel(entry: WorkLogEntry): string {
-  if (entry.itemType === "reasoning") return entry.detail?.trim().replace(/\s+/g, " ") || "Thought";
+  if (entry.itemType === "reasoning")
+    return entry.detail?.trim().replace(/\s+/g, " ") || thoughtLabel([entry]);
   const toolPresentation = resolveWorkEntryToolPresentation(entry, "completed");
   if (toolPresentation) return toolPresentation.displayName;
   const item = entry.structuredPayload;
@@ -234,6 +236,12 @@ export function workEntryReadOutput(
   return null;
 }
 
+function workGroupSummary(entries: ReadonlyArray<WorkLogEntry>): string {
+  return toolGroupSummaryKind(entries) === "reasoning"
+    ? thoughtLabel(entries)
+    : summarizeToolGroup(entries).summary;
+}
+
 export function liveWorkEntryLabel(
   entry: WorkLogEntry,
   workspaceRoot: string | undefined,
@@ -243,7 +251,7 @@ export function liveWorkEntryLabel(
   if (entry.itemType === "reasoning") {
     return (
       entry.detail?.trim().replace(/\s+/g, " ") ||
-      (status === "inProgress" ? "Thinking" : "Thought")
+      (status === "inProgress" ? THINKING_LABEL : thoughtLabel([entry]))
     );
   }
   const toolPresentation = resolveWorkEntryToolPresentation({
@@ -2006,7 +2014,7 @@ export function deriveMessagesTimelineRows(input: {
             isExpandedToolGroup: false,
             displayLabel:
               toolGroupAction(singleEntry) === "edit"
-                ? summarizeToolGroup(visibleGroupedEntries).summary
+                ? workGroupSummary(visibleGroupedEntries)
                 : singleToolCallLabel(singleEntry),
           });
         } else {
@@ -2043,7 +2051,7 @@ export function deriveMessagesTimelineRows(input: {
             summary:
               singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
                 ? singleEntry.label
-                : summarizeToolGroup(visibleGroupedEntries).summary,
+                : workGroupSummary(visibleGroupedEntries),
             summaryKind,
             ...(groupToolSurface ? { toolSurface: groupToolSurface } : {}),
             ...(groupToolIcon ? { toolIcon: groupToolIcon } : {}),
