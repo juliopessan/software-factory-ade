@@ -274,6 +274,127 @@ class TestPrOnGithub(Review):
             self.assertEqual(self.approve(cid), 1)
         fake.assert_not_called()
 
+    # reserva pela REST, quando o `gh pr view` falha
+
+    def rest_pr(self, **campos):
+        return {"state": "closed", "merged": True, "merged_at": "2026-12-22T12:00:00Z",
+                "merged_by": {"login": "joana", "type": "User"}, "merge_commit_sha": "c" * 40,
+                "head": {"ref": "factory/FF-001", "sha": fake_github.SHA, "repo": {"id": 7}},
+                "base": {"ref": "main", "repo": {"id": 7}}, **campos}
+
+    def rest_runs(self, pr=None, commits=None, view=None):
+        """Respostas em ordem: `gh pr view` com 403, o PR e os commits."""
+        commits = [{"sha": fake_github.SHA}] if commits is None else commits
+        return [view or self.done(rc=1, err=b"HTTP 403"),
+                self.done(out=json.dumps(self.rest_pr() if pr is None else pr).encode()),
+                self.done(out=json.dumps(commits).encode())]
+
+    def test_rest_arguments_and_translation(self):
+        self.assertEqual(self.call(PR + "/", side_effect=self.rest_runs()), {
+            "state": "MERGED", "mergedAt": "2026-12-22T12:00:00Z",
+            "mergedBy": {"login": "joana", "is_bot": False}, "headRefName": "factory/FF-001",
+            "headRefOid": fake_github.SHA, "baseRefName": "main", "isCrossRepository": False,
+            "commits": [{"oid": fake_github.SHA}], "mergeCommit": {"oid": "c" * 40}})
+        options = {"capture_output": True, "stdin": subprocess.DEVNULL, "timeout": 30}
+        api = ["/usr/bin/gh", "api", "--hostname", "github.com", "--method", "GET"]
+        self.assertEqual(self.fake_run.call_args_list, [
+            mock.call(["/usr/bin/gh", "pr", "view", PR, "--json",
+                       "state,mergedAt,mergedBy,headRefName,headRefOid,baseRefName,isCrossRepository,"
+                       "commits,mergeCommit"], **options),
+            mock.call(api + ["repos/o/r/pulls/1"], **options),
+            mock.call(api + ["repos/o/r/pulls/1/commits?per_page=100"], **options)])
+
+    def test_rest_not_merged(self):
+        for state in ("open", "closed"):  # fechado sem merge ainda traz merge_commit_sha
+            with self.subTest(state=state):
+                got = self.call(side_effect=self.rest_runs(self.rest_pr(
+                    state=state, merged=False, merged_at=None, merged_by=None)))
+                self.assertEqual((got["state"], got["mergedBy"], got["mergedAt"], got["mergeCommit"]),
+                                 (state.upper(), None, None, None))
+
+    def test_rest_non_user_is_bot(self):
+        for kind in ("Bot", "Organization"):
+            got = self.call(side_effect=self.rest_runs(self.rest_pr(merged_by={"login": "joana", "type": kind})))
+            self.assertIs(got["mergedBy"]["is_bot"], True, kind)
+
+    def test_rest_fork(self):
+        for repo in ({"id": 8}, None):  # None: fork apagado
+            head = {"ref": "factory/FF-001", "sha": fake_github.SHA, "repo": repo}
+            got = self.call(side_effect=self.rest_runs(self.rest_pr(head=head)))
+            self.assertIs(got["isCrossRepository"], True, repo)
+
+    def test_timeout_or_bad_json_in_view_does_not_fall_back(self):
+        for first in (subprocess.TimeoutExpired("gh", 30), OSError(), self.done(out=b"<html>")):
+            with self.assertRaises(F.FactoryError, msg=first):
+                self.call(side_effect=[first])
+            self.assertEqual(self.fake_run.call_count, 1)
+
+    def test_rest_failures_refuse(self):
+        view, pr, commits = self.rest_runs()
+        broken = (subprocess.TimeoutExpired("gh", 30), OSError(), self.done(rc=1, err=b"nope"),
+                  self.done(out=b"<html>"), self.done(out=b"null"))
+        cases = [[view, b, commits] for b in broken] + [[view, pr, b] for b in broken]
+        for key in self.rest_pr():
+            body = self.rest_pr()
+            del body[key]
+            if key != "merge_commit_sha":
+                cases.append(self.rest_runs(body))
+        good = self.rest_pr()
+        head, base = good["head"], good["base"]
+        for campos in ({"merged": "true"}, {"merged_at": 1}, {"merged_by": "joana"}, {"merged_by": {"login": "joana"}},
+                       {"merged_by": {"login": 1, "type": "User"}}, {"merge_commit_sha": None},
+                       {"head": {k: v for k, v in head.items() if k != "repo"}}, {"head": {**head, "repo": {}}},
+                       {"head": {**head, "repo": {"id": "7"}}}, {"head": {**head, "sha": None}},
+                       {"base": {"ref": "main"}}, {"base": {**base, "repo": None}},
+                       {"base": {**base, "repo": {"id": True}}},
+                       {"head": {**head, "repo": None}, "base": {"ref": "main", "repo": {}}}):
+            cases.append(self.rest_runs(self.rest_pr(**campos)))
+        cases += [self.rest_runs(commits=c) for c in ({}, ["x"], [{}], [{"sha": 1}])]
+        cases += [self.rest_runs(pr=[1]), self.rest_runs(pr="x")]
+        for number, runs in enumerate(cases):
+            with self.subTest(number=number, last=runs[-1]):
+                with self.assertRaisesRegex(F.FactoryError, "gh pr view falhou.*HTTP 403.*gh api falhou"):
+                    self.call(side_effect=runs)
+
+    def test_rest_secrets_are_masked_in_both_errors(self):
+        view = self.done(rc=1, err=b"token=abc12345xyz " + b"x" * 500)
+        api = self.done(rc=1, err=b"password=def67890uvw " + b"y" * 500)
+        with self.assertRaises(F.FactoryError) as cm:
+            self.call(side_effect=[view, api])
+        msg = str(cm.exception)
+        self.assertNotIn("abc12345xyz", msg)
+        self.assertNotIn("def67890uvw", msg)
+        self.assertEqual(msg.count("[removido]"), 2)
+        self.assertLess(len(msg), 300)
+
+    def test_gate_accepts_by_rest_only_the_person_who_merged(self):
+        cid = self.waiting_merge()
+        fake_github.branch(self)
+        real_run = subprocess.run
+
+        def gate(by, kind="User"):
+            answers = iter(self.rest_runs(self.rest_pr(
+                merged_by={"login": "joana", "type": kind},
+                head={"ref": f"factory/{cid}", "sha": fake_github.SHA, "repo": {"id": 7}})))
+
+            def run(args, **kwargs):  # o que nao e gh segue de verdade
+                return next(answers) if args[0] == "/usr/bin/gh" else real_run(args, **kwargs)
+
+            with mock.patch.object(F, "pr_on_github", REAL_PR_ON_GITHUB), \
+                    mock.patch.object(F.shutil, "which", return_value="/usr/bin/gh"), \
+                    mock.patch.object(F.subprocess, "run", side_effect=run):
+                out = io.StringIO()
+                with contextlib.redirect_stderr(out):
+                    return self.approve(cid, by), out.getvalue()
+
+        for args, reason in ((("maria",), "quem mesclou: joana"), (("joana", "Bot"), "nao conta como pessoa")):
+            code, msg = gate(*args)
+            self.assertEqual(code, 1, args)
+            self.assertIn(reason, msg)
+            self.assertNotIn("merge_proof", F.load(cid))
+        self.assertEqual(gate("joana")[0], 0)
+        self.assertEqual(F.load(cid)["merge_proof"]["by"], "joana")
+
 
 class TestCiBeforeDelivery(Review):
     def deliver(self, cid, kind="pr"):
