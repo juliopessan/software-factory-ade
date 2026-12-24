@@ -2,9 +2,7 @@
 
 **Agentes constroem em paralelo. Você decide o que entra.**
 
-[![Capa do vídeo: "Rafael não aceitou esse final". Clique para assistir, 2min46](docs/images/video-capa.png)](docs/images/o-preco-do-merge.mp4)
-
-<sub>▶ Clique na capa para assistir: 2min46, com som. O vídeo conta a história do motor da Factory; os números de caso que ele mostra (sprints, pull requests e dias) não são deste repositório.</sub>
+![Tela do Software Factory ADE numa conversa de demonstração: o tempo de trabalho do agente, o resumo, o código e os passos executados](docs/images/software-factory-ade.png)
 
 ## No capítulo de hoje: _O Preço do Merge_
 
@@ -68,8 +66,6 @@ flowchart LR
 **Reprovou, volta para a construção.** No máximo duas vezes. Depois disso o card fica bloqueado e uma pessoa decide.
 
 **E tudo aparece na tela.** Enquanto o agente pensa, você lê "Fatiando o card…" ou "Discutindo com o QA…". Quando termina, vê quanto tempo levou.
-
-![Tela do Software Factory ADE numa conversa de demonstração: o tempo de trabalho do agente, o resumo, o código e os passos executados](docs/images/software-factory-ade.png)
 
 ## O que você vê
 
