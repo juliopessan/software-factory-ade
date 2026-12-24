@@ -6,6 +6,6 @@ import manifest from "../public/manifest.webmanifest?raw";
 
 it("keeps the static title, splash, and manifest on the product name", () => {
   expect(indexHtml).toContain(`<title>${PRODUCT_NAME} (Beta)</title>`);
-  expect(indexHtml).toContain(`alt="${PRODUCT_NAME}"`);
+  expect(indexHtml).toContain(`aria-label="${PRODUCT_NAME}"`);
   expect(JSON.parse(manifest).name).toBe(PRODUCT_NAME);
 });
