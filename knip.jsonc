@@ -13,6 +13,14 @@
         ".coderabbit.config.ts",
         ".github/scripts/thread-transfer-report.cjs",
       ],
+      // T3's workflows are kept disabled here (see UPSTREAM.md), but still name the scripts they run.
+      "github-actions": {
+        "config": [
+          ".github/workflows/*.{yml,yaml}",
+          ".github/workflows-upstream/*.{yml,yaml}",
+          ".github/**/action.{yml,yaml}",
+        ],
+      },
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
     },

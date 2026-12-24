@@ -48,3 +48,6 @@ node_modules/
 
 # pnpm content-addressable store; never belongs in the repo.
 .pnpm-store/
+
+# Referencias do T3 (248 MB), fora do repositorio: ver UPSTREAM.md. `vp run sync:repos` as recria localmente.
+/.repos/
