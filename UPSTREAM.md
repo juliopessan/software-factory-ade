@@ -37,17 +37,17 @@ Três testes que leem esses arquivos e o `knip.jsonc` apontam para a pasta nova.
 
 ## Verificação (24/12/2026, Linux, Node 26.12.1, pnpm 12.14.0, vite-plus 1.4.0, sem `.repos/`)
 
-| Comando                                           | Resultado                                                                                                                                                                  |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vp i`                                            | OK                                                                                                                                                                         |
-| `vp run --filter t3 --filter @t3tools/web build`  | OK                                                                                                                                                                         |
-| `vp run build:desktop`                            | OK, 5/5 (exige `libsecret-1-dev` e `pkg-config`)                                                                                                                           |
-| `vp run typecheck`                                | OK, 40/40                                                                                                                                                                  |
-| `node apps/server/dist/bin.mjs serve --port 4790` | "T3 Code server is ready"; HTTP 200 com a página web                                                                                                                       |
-| `node --test .github/scripts/*.test.cjs`          | 47/47                                                                                                                                                                      |
-| Testes por pacote (`vp test run`)                 | 34 pacotes e apps: 17.611 testes passaram e 4 falharam (instalador, em `scripts`). `apps/server`: 8 falhas até o registro. Nenhuma das 12 envolve `.repos/`; causas abaixo |
-| `vp run build` (todos os apps)                    | **Falhou** só em `apps/marketing`, que busca as estrelas de `pingdotgg/t3code` na API do GitHub (401 neste ambiente)                                                       |
-| Apps iOS e Android                                | **NOT_RUN**: exigem Xcode ou Android SDK                                                                                                                                   |
+| Comando                                           | Resultado                                                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `vp i`                                            | OK                                                                                                                              |
+| `vp run --filter t3 --filter @t3tools/web build`  | OK                                                                                                                              |
+| `vp run build:desktop`                            | OK, 5/5 (exige `libsecret-1-dev` e `pkg-config`)                                                                                |
+| `vp run typecheck`                                | OK, 40/40                                                                                                                       |
+| `node apps/server/dist/bin.mjs serve --port 4790` | "T3 Code server is ready"; HTTP 200 com a página web                                                                            |
+| `node --test .github/scripts/*.test.cjs`          | 47/47                                                                                                                           |
+| Testes por pacote (`vp test run`)                 | 35 pacotes e apps: 24.440 testes passaram e 12 falharam por causa do contêiner (tabela abaixo). Nenhuma falha envolve `.repos/` |
+| `vp run build` (todos os apps)                    | **Falhou** só em `apps/marketing`, que busca as estrelas de `pingdotgg/t3code` na API do GitHub (401 neste ambiente)            |
+| Apps iOS e Android                                | **NOT_RUN**: exigem Xcode ou Android SDK                                                                                        |
 
 As 12 falhas vêm do contêiner usado, não do código:
 
@@ -55,10 +55,10 @@ As 12 falhas vêm do contêiner usado, não do código:
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `scripts/install.test.ts` (4)                         | o `rm` do contêiner é um invólucro que não funciona com o `PATH` restrito do teste |
 | `RepositoryIdentityResolver` (2) e `GitVcsDriver` (1) | o git do contêiner troca `git@github.com:` por `https://github.com/`               |
-| `cli/theme.test.ts` (2)                               | usam `chmod` para negar acesso, e root ignora permissões                           |
+| `apps/server/src/cli/theme.test.ts` (2)               | usam `chmod` para negar acesso, e root ignora permissões                           |
 | `GitVcsDriverCore` (1)                                | faltava `ssh-keygen`; passou depois de instalar `openssh-client`                   |
 | `DesktopTelemetryReceiver` (1)                        | o contêiner injeta uma autoridade certificadora própria                            |
-| `cli/pair.test.ts` (1)                                | o contêiner não tem IPv6                                                           |
+| `apps/server/src/cli/pair.test.ts` (1)                | o contêiner não tem IPv6                                                           |
 
 ## Como atualizar
 
