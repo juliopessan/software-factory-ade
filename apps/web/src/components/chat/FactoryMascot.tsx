@@ -25,6 +25,7 @@ const MOOD_GESTURE: Record<MascotMood, Gesture | null> = {
 const MOOD_BOUND: readonly Gesture[] = ["tap", "shiver", "fume", "snooze"];
 const CALM_EXTRAS = ["look", "wave", "puff"] as const;
 const TYPING_EVENTS = ["input", "keydown", "paste"];
+const PRESENCE_EVENTS = ["keydown", "wheel", "pointermove"];
 
 const EYES: Record<MascotMood, string> = {
   calm: "M5 7h1v2h-1zM10 7h1v2h-1z",
@@ -50,6 +51,7 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
   const moodRef = useRef<MascotMood>("calm");
   const wasHiddenRef = useRef(false);
   const applyRef = useRef<((change: FactsChange) => void) | null>(null);
+  const idleStartedRef = useRef<number | null>(null);
   const calmCountRef = useRef(0);
   const impatientCountRef = useRef(0);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
@@ -121,6 +123,12 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
       evaluate();
     };
     const handlePointerDown = () => apply((facts) => facts);
+    // Only that something happened counts; the event itself is never read.
+    const handlePresence = () => {
+      if (moodRef.current === "impatient" || moodRef.current === "asleep") handlePointerDown();
+      else factsRef.current = { ...factsRef.current!, lastActivityAt: Date.now() };
+    };
+    const passiveCapture = { capture: true, passive: true };
     const handleTyping = (event: Event) => {
       const { target } = event;
       if (target instanceof Element && target.closest('[data-testid="composer-editor"]')) {
@@ -131,12 +139,18 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
 
     applyRef.current = apply;
     document.addEventListener("pointerdown", handlePointerDown, true);
+    for (const type of PRESENCE_EVENTS) {
+      document.addEventListener(type, handlePresence, passiveCapture);
+    }
     for (const type of TYPING_EVENTS) composer?.addEventListener(type, handleTyping, true);
     arm(now);
     return () => {
       clearTimeout(timer);
       applyRef.current = null;
       document.removeEventListener("pointerdown", handlePointerDown, true);
+      for (const type of PRESENCE_EVENTS) {
+        document.removeEventListener(type, handlePresence, passiveCapture);
+      }
       for (const type of TYPING_EVENTS) composer?.removeEventListener(type, handleTyping, true);
     };
   }, [connectionLost, visible]);
@@ -145,8 +159,12 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
   useEffect(() => {
     if (gesture !== null || reducedMotion || !visible) return;
     if (mood === "happy" || mood === "irritated") return;
+    // Counted from the last start, so mood changes cannot keep postponing the blink.
+    const startedAt = idleStartedRef.current ?? Date.now();
+    idleStartedRef.current = startedAt;
     const timer = setTimeout(
       () => {
+        idleStartedRef.current = Date.now();
         if (mood === "nervous") setGesture("shiver");
         else if (mood === "asleep") setGesture("snooze");
         else if (mood === "attentive") setGesture("blink");
@@ -159,7 +177,7 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
           );
         }
       },
-      3000 + Math.random() * 3000,
+      Math.max(0, startedAt + 3000 + Math.random() * 3000 - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [gesture, mood, reducedMotion, visible]);
