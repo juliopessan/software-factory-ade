@@ -1,11 +1,15 @@
 """Seguranca dos workflows: o lint pega o que deve, os workflows reais passam, e a estrutura esperada existe."""
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "factory"))
+import ci_identify as C  # noqa: E402
 import ci_lint_workflows as L  # noqa: E402
 
 HDR = "name: x\non: push\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: u\n    steps:\n"
@@ -105,21 +109,58 @@ class TestRealWorkflows(unittest.TestCase):
         self.assertNotIn("continue-on-error", travas)
         self.assertIn("identify_outcome: ${{ steps.id.outcome }}", travas)
         self.assertNotRegex(job("factory-tests"), r"(?m)^    (if|needs):")  # roda em todo PR
-        # dispensa = negacao de (PR E identificacao OK E 'false' explicito); vazio ou falha roda
+        # dispensa = identificacao OK E (testes ausentes OU PR com 'false' explicito); vazio ou falha roda
+        product_skip = ("!(needs.travas.outputs.identify_outcome == 'success' && (needs.travas.outputs.product_tests_absent == 'true' "
+                        "|| (github.event_name == 'pull_request' && needs.travas.outputs.run_product_tests == 'false'))) }}")
         skip = ("!(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' "
                 "&& needs.travas.outputs.{} == 'false') }}}}")
         line = lambda block, key: re.search(rf"(?m)^ +{key}: (.*)$", block).group(1)
-        for name, start, output in (("product-tests", "${{ always() && ", "run_product_tests"),
-                                    ("cross-platform", "${{ always() && github.event_name != 'push' && ",
-                                     "run_cross_platform")):
+        for name, condition in (("product-tests", "${{ always() && " + product_skip),
+                                ("cross-platform", "${{ always() && github.event_name != 'push' && "
+                                                   + skip.format("run_cross_platform"))):
             self.assertIn("needs: travas", job(name), name)
-            self.assertEqual(line(job(name), "if"), start + skip.format(output), name)
+            self.assertEqual(line(job(name), "if"), condition, name)
+        # a ausencia e conferida na base e no resultado: apagar os testes num PR nao dispensa
+        for wf in ("ci.yml", "post-merge.yml"):
+            self.assertIn("{ git ls-tree --name-only HEAD^1 tests/ && git ls-tree --name-only HEAD tests/; }", self.text[wf], wf)
+            self.assertIn("fetch-depth: 2", self.text[wf], wf)
+            self.assertIn("--tree-file", self.text[wf], wf)
         self.assertEqual(line(job("cross-platform"), "os"),
                          "${{ fromJSON(github.event_name == 'pull_request' && '[\"windows-latest\"]' "
                          "|| '[\"macos-latest\", \"windows-latest\"]') }}")
         self.assertEqual(line(job("cross-platform"), "continue-on-error"), "${{ github.event_name == 'pull_request' }}")
         for name in ("factory-tests", "product-tests"):
             self.assertNotIn("continue-on-error", job(name), name)
+
+    @unittest.skipIf(os.name == "nt", "a linha do workflow roda em bash no ubuntu-latest")
+    def test_deleting_the_product_tests_does_not_waive_them(self):
+        """Roda a linha real do ci.yml num repositorio temporario."""
+        line = re.search(r"(?m)^ +(\{ git ls-tree .*)$", self.text["ci.yml"]).group(1)
+        self.assertIn(line, self.text["post-merge.yml"])
+        repo, tmp = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
+                                        cwd=repo, check=True, capture_output=True)
+
+        def absent():
+            subprocess.run(["bash", "-e", "-c", line], cwd=repo, check=True, capture_output=True,
+                           env={**os.environ, "RUNNER_TEMP": str(tmp)})
+            return C.product_tests_absent((tmp / "tree.txt").read_text().splitlines())
+
+        def commit(rel, delete=False):
+            (repo / rel).parent.mkdir(exist_ok=True)
+            (repo / rel).unlink() if delete else (repo / rel).write_text("x")
+            git("add", "-A")
+            git("commit", "-qm", "x")
+
+        git("init", "-q")
+        commit("tests/test_factory.py")
+        self.assertFalse(absent())                          # sem commit pai o git falha: roda
+        commit("a.py")
+        self.assertTrue(absent())                           # ausentes nos dois lados: dispensa
+        commit("tests/test_orders.py")
+        self.assertFalse(absent())                          # PR que cria os testes: roda
+        commit("tests/test_orders.py", delete=True)
+        self.assertFalse(absent())                          # PR que apaga os testes: roda e falha
 
     def test_review_events_never_skip_the_required_checks(self):
         # revisao pulava os jobs, e o GitHub conta check obrigatorio pulado como aprovado
