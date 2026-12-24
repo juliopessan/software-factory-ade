@@ -40,27 +40,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           CI_BRANCH: ${{ github.event.pull_request.head.ref }}
           CI_PR_TITLE: ${{ github.event.pull_request.title }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # pela API: vale para merge, squash e rebase (o diff do commit de merge nao vale para rebase)
           gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
-          # testes do produto na base e no resultado: apagar os testes num PR nao dispensa; falha do git = lista vazia = roda
-          # BASE_SHA = base do evento (HEAD^1 so serve no commit de merge do PR: em rebase e o penultimo commit)
-          { { [ -z "$BASE_SHA" ] || git fetch -q --depth=1 origin "$BASE_SHA"; } && git ls-tree --name-only "${BASE_SHA:-HEAD^1}" tests/ && git ls-tree --name-only HEAD tests/; } > "$RUNNER_TEMP/tree.txt" || : > "$RUNNER_TEMP/tree.txt"
-          python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --tree-file "$RUNNER_TEMP/tree.txt" --github-output
+          python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --github-output
 
       - name: Travas da fabrica
         id: factory
         continue-on-error: true
         run: python3 -m unittest discover -s tests -v
-
-      - name: Testes do produto
-        id: product
-        if: steps.id.outputs.run_product_tests == 'true'
-        continue-on-error: true
-        run: |
-          python3 -m unittest tests.test_orders -v
-          python3 -m unittest tests.test_product_live -v
 
       - name: Seguranca dos workflows
         id: lint
@@ -77,19 +65,17 @@ jobs:
           CARD: ${{ steps.id.outputs.card }}
           KINDS: ${{ steps.id.outputs.kinds }}
           R_FACTORY: ${{ steps.factory.outcome }}
-          R_PRODUCT: ${{ steps.product.outcome }}
           R_LINT: ${{ steps.lint.outcome }}
           R_WIKI: ${{ steps.wiki.outcome }}
           TOUCHES_WORKFLOWS: ${{ steps.id.outputs.touches_workflows }}
           TOUCHES_AGENTS: ${{ steps.id.outputs.touches_agents }}
           WIKI_REFRESH: ${{ steps.id.outputs.wiki_refresh }}
-          PRODUCT_TESTS_ABSENT: ${{ steps.id.outputs.product_tests_absent }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 factory/ci_identify.py report --event merged --card "$CARD" --kinds "$KINDS" \
-            --factory "$R_FACTORY" --product "$R_PRODUCT" --lint "$R_LINT" --wiki "$R_WIKI" \
+            --factory "$R_FACTORY" --lint "$R_LINT" --wiki "$R_WIKI" \
             --touches-workflows "$TOUCHES_WORKFLOWS" --touches-agents "$TOUCHES_AGENTS" \
-            --wiki-refresh "$WIKI_REFRESH" --product-tests-absent "$PRODUCT_TESTS_ABSENT" --run-url "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+            --wiki-refresh "$WIKI_REFRESH" --run-url "$RUN_URL" > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publicar o comentario no PR (somente PR do proprio repositorio)
@@ -105,10 +91,9 @@ jobs:
       - name: Falhar se alguma verificacao falhou
         env:
           R_FACTORY: ${{ steps.factory.outcome }}
-          R_PRODUCT: ${{ steps.product.outcome }}
           R_LINT: ${{ steps.lint.outcome }}
           R_WIKI: ${{ steps.wiki.outcome }}
         run: |
-          for r in "$R_FACTORY" "$R_PRODUCT" "$R_LINT" "$R_WIKI"; do
+          for r in "$R_FACTORY" "$R_LINT" "$R_WIKI"; do
             if [ "$r" = "failure" ]; then echo "::error::alguma verificacao pos-merge falhou"; exit 1; fi
           done

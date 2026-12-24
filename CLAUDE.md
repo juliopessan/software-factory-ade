@@ -7,7 +7,7 @@ ADE com a interface do T3 Code (`apps/`, `packages/`, `infra/`; origem em `UPSTR
 - O `AGENTS.md` importado acima e do T3 e vale para o **codigo do T3** (comandos `vp`, estilo, testes). Se ele divergir da Factory em fluxo, estado, delegacao, PR ou merge, **vale a Factory**.
 - Agente so nasce pela Factory: as ferramentas `mcp__t3-code__*` que criam ou comandam agentes (ex.: `delegate_task`, `watch_pull_request`) estao negadas em `.claude/settings.json`. Teste: `tests/test_t3_tools_denied.py`.
 - O quadro vive no checkout principal e nao e versionado: em worktree criado pelo T3 ele aparece vazio. Por isso `t3.json` usa `"defaultThreadEnvMode": "local"`.
-- O produto de exemplo da Factory (`src/`) nao veio. `tests.test_orders`, `tests.test_product_live` e `tests.test_product_screen` dependem dele e ficaram fora; ate este repositorio definir os testes do proprio produto, o job `product-tests` do CI fica pulado, com aviso, e vale `NOT_RUN` (ver `docs/specs/ci-cd.md`).
+- O produto de exemplo da Factory (`src/`) nao veio. `tests.test_orders`, `tests.test_product_live` e `tests.test_product_screen` dependem dele e ficaram fora; o job `product-tests` do CI cobre `apps/web` completo (unitarios e Chromium) e a leitura do quadro no servidor (`apps/server/src/factory`); os demais testes de `apps/server`, o desktop e o mobile ficam fora e valem `NOT_RUN` (ver `docs/specs/ci-cd.md`).
 - SPEC padrao do marketplace: `docs/specs/prd-marketplace-b2b.md`; todo pedido de feature segue `docs/specs/templates/feature.md`.
 
 ## Software Factory

@@ -4,12 +4,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "factory"))
-import ci_identify as C  # noqa: E402
 import ci_lint_workflows as L  # noqa: E402
 
 HDR = "name: x\non: push\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: u\n    steps:\n"
@@ -73,6 +73,20 @@ class TestLintRules(unittest.TestCase):
         self.assertEqual(L.lint(HDR + "      - uses: ./.github/actions/x\n", "l"), [])
         self.assertTrue(has(L.lint(HDR + f"      - uses: a/b@{SHA[:39]}\n", "short"), "W1"))
 
+    def test_local_actions_are_linted_without_requiring_permissions(self):
+        root = Path(tempfile.mkdtemp())
+        head = "name: a\nruns:\n  using: composite\n  steps:\n"
+        for rel, step in (("ok/action.yml", f"    - uses: a/b@{SHA}\n"), ("bad/action.yml", "    - uses: a/b@v1\n"),
+                          ("deep/er/action.yaml", "    - shell: bash\n      run: echo ${{ github.head_ref }}\n")):
+            p = root / ".github" / "actions" / rel
+            p.parent.mkdir(parents=True)
+            p.write_text(head + step)
+        r = L.lint_dir(str(root))
+        self.assertFalse(r["ok"])
+        self.assertEqual(len(r["files"]), 3)
+        self.assertEqual(len(r["problems"]), 2, r["problems"])
+        self.assertTrue(has(r["problems"], "W1") and has(r["problems"], "W4"), r["problems"])
+
 
 class TestRealWorkflows(unittest.TestCase):
     def setUp(self):
@@ -82,7 +96,10 @@ class TestRealWorkflows(unittest.TestCase):
     def test_real_workflows_pass_the_lint(self):
         r = L.lint_dir(str(ROOT))
         self.assertEqual(r["problems"], [])
-        self.assertEqual(sorted(Path(f).name for f in r["files"]), ["ci.yml", "openwiki-update.yml", "post-merge.yml"])
+        files = [Path(f).as_posix() for f in r["files"]]
+        self.assertEqual(sorted(Path(f).name for f in files if "/workflows/" in f), ["ci.yml", "openwiki-update.yml", "post-merge.yml"])
+        self.assertIn(".github/actions/setup-ci-deps/action.yml", files)
+        self.assertFalse([f for f in files if "workflows-upstream" in f])
 
     def test_ci_runs_on_pr_and_main(self):
         ci = self.text["ci.yml"]
@@ -90,12 +107,7 @@ class TestRealWorkflows(unittest.TestCase):
             self.assertIn(ev, ci)
         for job in ("travas", "factory-tests", "product-tests"):
             self.assertRegex(ci, rf"(?m)^\s+name: {job}$")
-        self.assertIn("python3 -m unittest tests.test_orders", ci)
         self.assertIn("python3 -m unittest discover -s tests", ci)
-        self.assertIn("FACTORY_SCREEN_DIR:", ci)
-        self.assertIn("name: client-agent-screenshots", ci)
-        self.assertIn("client-agent-screenshots/*.png", ci)
-        self.assertNotIn("record_video", ci)
         self.assertNotIn("secrets.", ci)                                   # CI de PR nunca usa segredos
         self.assertIn("permissions:\n  contents: read", ci)
 
@@ -109,25 +121,17 @@ class TestRealWorkflows(unittest.TestCase):
         self.assertNotIn("continue-on-error", travas)
         self.assertIn("identify_outcome: ${{ steps.id.outcome }}", travas)
         self.assertNotRegex(job("factory-tests"), r"(?m)^    (if|needs):")  # roda em todo PR
-        # dispensa = identificacao OK E (testes ausentes OU PR com 'false' explicito); vazio ou falha roda
-        product_skip = ("!(needs.travas.outputs.identify_outcome == 'success' && (needs.travas.outputs.product_tests_absent == 'true' "
-                        "|| (github.event_name == 'pull_request' && needs.travas.outputs.run_product_tests == 'false'))) }}")
+        # dispensa = PR com identificacao OK e 'false' explicito; vazio ou falha roda
         skip = ("!(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' "
                 "&& needs.travas.outputs.{} == 'false') }}}}")
         line = lambda block, key: re.search(rf"(?m)^ +{key}: (.*)$", block).group(1)
-        for name, condition in (("product-tests", "${{ always() && " + product_skip),
+        for name, condition in (("product-tests", "${{ always() && " + skip.format("run_product_tests")),
                                 ("cross-platform", "${{ !cancelled() && github.event_name != 'push' && "
                                                    + skip.format("run_cross_platform"))):
             self.assertIn("needs: travas", job(name), name)
             self.assertEqual(line(job(name), "if"), condition, name)
         # always() ignora cancel-in-progress: o informativo seguraria a fila dos checks obrigatorios
         self.assertNotIn("always()", re.sub(r"#.*", "", job("cross-platform")))
-        # a ausencia e conferida na base e no resultado: apagar os testes num PR nao dispensa
-        # em rebase com varios commits HEAD^1 nao e a base: push e pos-merge informam a base do evento.
-        # So no push: em PR atualizado `before` e o commit anterior do proprio PR, e dois pushes dispensariam o check
-        for wf, base in (("ci.yml", "github.event_name == 'push' && github.event.before || ''"), ("post-merge.yml", "github.event.pull_request.base.sha")):
-            self.assertIn("BASE_SHA: ${{ " + base + " }}", self.text[wf], wf)
-            self.assertIn("--tree-file", self.text[wf], wf)
         self.assertIn("fetch-depth: 2", travas)
         self.assertEqual(line(job("cross-platform"), "os"),
                          "${{ fromJSON(github.event_name == 'pull_request' && '[\"windows-latest\"]' "
@@ -136,42 +140,34 @@ class TestRealWorkflows(unittest.TestCase):
         for name in ("factory-tests", "product-tests"):
             self.assertNotIn("continue-on-error", job(name), name)
 
-    @unittest.skipIf(os.name == "nt", "a linha do workflow roda em bash no ubuntu-latest")
-    def test_deleting_the_product_tests_does_not_waive_them(self):
-        """Roda a linha real do ci.yml num repositorio temporario."""
-        line = re.search(r"(?m)^ +(\{ .*git ls-tree .*)$", self.text["ci.yml"]).group(1)
-        self.assertIn(line, self.text["post-merge.yml"])
-        repo, tmp = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
-        git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
-                                        cwd=repo, check=True, capture_output=True)
+    def test_product_job_runs_the_three_suites_and_cannot_be_greened(self):
+        job = re.search(r"(?ms)^  product-tests:\n(.*?)(?=^  \S|\Z)", self.text["ci.yml"]).group(1)
+        code = re.sub(r"(?m)^\s*#.*\n", "", job)
+        suites = {}
+        for step in re.split(r"(?m)^      - ", code)[1:]:
+            m = re.search(r"(?m)^        run: (vp test .*)$", step)
+            if m:
+                wd = re.search(r"(?m)^        working-directory: (.*)$", step).group(1)
+                suites[(wd, m.group(1))] = re.search(r"(?m)^        if: (.*)$", step).group(1)
+        self.assertEqual(sorted(suites), [("apps/server", "vp test run src/factory"),
+                                          ("apps/web", "vp test run --project browser"),
+                                          ("apps/web", "vp test run --project unit")])
+        for condition in suites.values():       # roda apos falha de outra suite, mas so com o preparo ok
+            self.assertRegex(condition, r"^\$\{\{ !cancelled\(\) && steps\.(setup|chromium)\.outcome == 'success' \}\}$")
+        for ident in ("setup", "chromium"):
+            self.assertRegex(code, rf"(?m)^        id: {ident}$")
+        for banned in ("continue-on-error", "secrets.", "github.token", "passWithNoTests", "--retry", "|| true"):
+            self.assertNotIn(banned, code)
+        self.assertIn("uses: ./.github/actions/setup-ci-deps\n", code)
+        self.assertNotIn("task-cache-read-token", code)
+        self.assertIn("persist-credentials: false", code)
+        self.assertRegex(code, r"(?m)^    permissions:\n      contents: read\n    steps:")
+        self.assertRegex(code, r"(?m)^    timeout-minutes: 30$")
 
-        def absent(base="", cwd=repo):
-            subprocess.run(["bash", "-e", "-c", line], cwd=cwd, check=True, capture_output=True,
-                           env={**os.environ, "RUNNER_TEMP": str(tmp), "BASE_SHA": base})
-            return C.product_tests_absent((tmp / "tree.txt").read_text().splitlines())
-
-        def commit(rel, delete=False):
-            (repo / rel).parent.mkdir(exist_ok=True)
-            (repo / rel).unlink() if delete else (repo / rel).write_text("x")
-            git("add", "-A")
-            git("commit", "-qm", "x")
-
-        git("init", "-q")
-        commit("tests/test_factory.py")
-        self.assertFalse(absent())                          # sem commit pai o git falha: roda
-        commit("a.py")
-        self.assertTrue(absent())                           # ausentes nos dois lados: dispensa
-        commit("tests/test_orders.py")
-        self.assertFalse(absent())                          # PR que cria os testes: roda
-        commit("tests/test_orders.py", delete=True)
-        self.assertFalse(absent())                          # PR que apaga os testes: roda e falha
-        commit("b.py")                                      # rebase de varios commits: HEAD^1 ja nao tem os testes
-        rev = lambda ref: subprocess.run(["git", "rev-parse", ref], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
-        clone = tmp / "clone"                               # raso, como o checkout do CI
-        subprocess.run(["git", "clone", "-q", "--depth=2", repo.as_uri(), str(clone)], check=True, capture_output=True)
-        self.assertFalse(absent(rev("HEAD~2"), clone))      # base do evento ainda tinha os testes: roda
-        self.assertTrue(absent(rev("HEAD~1"), clone))       # base sem testes: dispensa
-        self.assertFalse(absent("0" * 40, clone))           # base que nao existe: roda
+    def test_post_merge_does_not_run_or_report_product_tests(self):
+        pm = self.text["post-merge.yml"]
+        for frag in ("tests.test_orders", "R_PRODUCT", "--product", "BASE_SHA", "--tree-file"):
+            self.assertNotIn(frag, pm)
 
     def test_review_events_never_skip_the_required_checks(self):
         # revisao pulava os jobs, e o GitHub conta check obrigatorio pulado como aprovado
@@ -193,6 +189,22 @@ class TestRealWorkflows(unittest.TestCase):
         self.assertIn("ci_identify.py report", pm)
         self.assertRegex(pm, r"head\.repo\.full_name == github\.repository")   # fork: sem POST (token somente leitura)
 
+    @unittest.skipIf(os.name == "nt", "o passo real e bash e o job roda em ubuntu")
+    def test_post_merge_final_step_fails_on_any_single_failure(self):
+        step = re.search(r"(?ms)^      - name: Falhar se alguma verificacao falhou\n(.*?)(?=^      - |\Z)",
+                         self.text["post-merge.yml"]).group(1)
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        names = ("R_FACTORY", "R_LINT", "R_WIKI")
+
+        def rc(failed):
+            env = {**os.environ, **{n: "failure" if n == failed else "success" for n in names}}
+            return subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True).returncode
+
+        for name in names:
+            with self.subTest(failed=name):
+                self.assertEqual(rc(name), 1)
+        self.assertEqual(rc(None), 0)
+
     def test_openwiki_update_is_draft_restricted_and_does_not_loop(self):
         ow = self.text["openwiki-update.yml"]
         self.assertIn("draft: true", ow)
@@ -207,8 +219,10 @@ class TestRealWorkflows(unittest.TestCase):
     def test_every_action_is_pinned_to_a_known_sha(self):
         known = {"34e114876b0b11c390a56381ad16ebd13914f8d5", "a26af69be951a213d495a4c3e4e4022e16d87065",
                  "49933ea5288caeca8642d1e84afbd3f7d6820020", "22a9089034f40e5a961c8808d113e2c98fb63676",
-                 "ea165f8d65b6e75b540449e92b4886f43607fa02"}
-        for name, text in self.text.items():
+                 "ea165f8d65b6e75b540449e92b4886f43607fa02", "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+                 "250f29ce396baf5e8f24498e17c0dfdebabc26eb"}
+        actions = {str(f): f.read_text() for f in (ROOT / ".github" / "actions").rglob("action.y*ml")}
+        for name, text in {**self.text, **actions}.items():
             for ref in re.findall(r"uses:\s*[^@\s]+@([0-9a-f]{40})", text):
                 self.assertIn(ref, known, f"{name}: SHA nao reconhecido {ref}")
 
