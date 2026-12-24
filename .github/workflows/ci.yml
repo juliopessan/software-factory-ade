@@ -29,6 +29,7 @@ jobs:
       pull-requests: read
     outputs:
       run_product_tests: ${{ steps.id.outputs.run_product_tests }}
+      product_tests_absent: ${{ steps.id.outputs.product_tests_absent }}
       run_cross_platform: ${{ steps.id.outputs.run_cross_platform }}
       identify_outcome: ${{ steps.id.outcome }}
     steps:
@@ -56,7 +57,9 @@ jobs:
           else
             git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" 2>/dev/null || git ls-files > "$RUNNER_TEMP/changed.txt"
           fi
-          python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --github-output
+          # testes do produto na base e no resultado: apagar os testes num PR nao dispensa; falha do git = lista vazia = roda
+          { git ls-tree --name-only HEAD^1 tests/ && git ls-tree --name-only HEAD tests/; } > "$RUNNER_TEMP/tree.txt" || : > "$RUNNER_TEMP/tree.txt"
+          python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --tree-file "$RUNNER_TEMP/tree.txt" --github-output
       - name: branch-protection (regras ativas da main)
         if: ${{ !cancelled() }}
         env:
@@ -89,9 +92,10 @@ jobs:
   product-tests:
     name: product-tests
     needs: travas
-    # mudanca so de docs/wiki dispensa. "pulado" conta como aprovado em checks obrigatorios: so dispensa em PR,
-    # com a identificacao OK e um 'false' explicito. Identificacao falha ou output vazio = roda.
-    if: ${{ always() && !(github.event_name == 'pull_request' && needs.travas.outputs.identify_outcome == 'success' && needs.travas.outputs.run_product_tests == 'false') }}
+    # "pulado" conta como aprovado em checks obrigatorios, entao so dispensa com a identificacao OK e valor explicito:
+    # PR so de docs/wiki, ou testes do produto ausentes na base e no resultado (vale NOT_RUN, com aviso no travas).
+    # Identificacao falha ou output vazio = roda.
+    if: ${{ always() && !(needs.travas.outputs.identify_outcome == 'success' && (needs.travas.outputs.product_tests_absent == 'true' || (github.event_name == 'pull_request' && needs.travas.outputs.run_product_tests == 'false'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

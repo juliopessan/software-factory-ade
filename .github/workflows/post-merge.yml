@@ -27,6 +27,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
@@ -43,7 +44,9 @@ jobs:
         run: |
           # pela API: vale para merge, squash e rebase (o diff do commit de merge nao vale para rebase)
           gh api "repos/$REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
-          python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --github-output
+          # testes do produto na base e no resultado: apagar os testes num PR nao dispensa; falha do git = lista vazia = roda
+          { git ls-tree --name-only HEAD^1 tests/ && git ls-tree --name-only HEAD tests/; } > "$RUNNER_TEMP/tree.txt" || : > "$RUNNER_TEMP/tree.txt"
+          python3 factory/ci_identify.py identify --paths-file "$RUNNER_TEMP/changed.txt" --tree-file "$RUNNER_TEMP/tree.txt" --github-output
 
       - name: Travas da fabrica
         id: factory
@@ -79,12 +82,13 @@ jobs:
           TOUCHES_WORKFLOWS: ${{ steps.id.outputs.touches_workflows }}
           TOUCHES_AGENTS: ${{ steps.id.outputs.touches_agents }}
           WIKI_REFRESH: ${{ steps.id.outputs.wiki_refresh }}
+          PRODUCT_TESTS_ABSENT: ${{ steps.id.outputs.product_tests_absent }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 factory/ci_identify.py report --event merged --card "$CARD" --kinds "$KINDS" \
             --factory "$R_FACTORY" --product "$R_PRODUCT" --lint "$R_LINT" --wiki "$R_WIKI" \
             --touches-workflows "$TOUCHES_WORKFLOWS" --touches-agents "$TOUCHES_AGENTS" \
-            --wiki-refresh "$WIKI_REFRESH" --run-url "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+            --wiki-refresh "$WIKI_REFRESH" --product-tests-absent "$PRODUCT_TESTS_ABSENT" --run-url "$RUN_URL" > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publicar o comentario no PR (somente PR do proprio repositorio)

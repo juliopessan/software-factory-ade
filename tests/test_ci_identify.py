@@ -40,6 +40,21 @@ class TestClassify(unittest.TestCase):
         empty = C.identify([], "", "")
         self.assertEqual((empty["kinds"], empty["run_product_tests"], empty["run_cross_platform"]), ([], False, True))
 
+    def test_product_tests_are_waived_only_while_absent(self):
+        fabrica = ["tests/test_factory.py", "tests/cli_repo.py"]
+        cases = [
+            (fabrica, True),
+            (fabrica + ["tests/test_orders.py"], False),          # so na base (PR que apaga) ou so no PR (que cria): roda
+            (fabrica + ["tests/test_product_live.py"], False),    # conjunto incompleto roda e falha, nao dispensa
+            (fabrica + ["tests/test_product_novo.py"], False),
+            ([], False),                                          # arvore desconhecida roda
+            (["", "  "], False),
+        ]
+        for tree, absent in cases:
+            info = C.identify(["src/a.py"], tree=tree)
+            self.assertEqual((info["product_tests_absent"], info["run_product_tests"]), (absent, not absent), tree)
+        self.assertEqual(C.identify(["src/a.py"])["product_tests_absent"], False)   # sem arvore informada roda
+
     def test_cross_platform_is_skipped_only_for_product_prs(self):
         cases = [
             (["src/api/orders.py", "tests/test_orders.py"], False),
@@ -72,7 +87,7 @@ class TestOutputsAreClosedDomain(unittest.TestCase):
         info = C.identify(["openwiki/a.md"], "feature/x\nfoo=bar", evil)
         lines = C.github_output_lines(info)
         keys = [l.split("=", 1)[0] for l in lines]
-        self.assertEqual(keys, ["card", "kinds", "only_wiki", "only_docs", "run_product_tests", "run_cross_platform", "touches_workflows", "touches_agents", "wiki_refresh"])
+        self.assertEqual(keys, ["card", "kinds", "only_wiki", "only_docs", "run_product_tests", "product_tests_absent", "run_cross_platform", "touches_workflows", "touches_agents", "wiki_refresh"])
         self.assertTrue(all("\n" not in l for l in lines))
         self.assertIn("run_product_tests=false", lines)                              # a injecao nao mudou o valor
         self.assertEqual(sum(l.startswith("run_product_tests=") for l in lines), 1)  # e nao criou uma 2a chave
@@ -98,6 +113,20 @@ class TestOutputsAreClosedDomain(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["card"], "FF-001")
         self.assertIn("run_product_tests=true", out.read_text())
+
+    def test_cli_warns_when_product_tests_are_absent(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "paths.txt").write_text("factory/factory.py\n")
+        for tree, waived in (("tests/test_factory.py\n", True), ("tests/test_factory.py\ntests/test_orders.py\n", False)):
+            out, summary = d / f"out-{waived}.txt", d / f"summary-{waived}.md"
+            (d / "tree.txt").write_text(tree)
+            r = subprocess.run([sys.executable, str(ROOT / "factory" / "ci_identify.py"), "identify", "--paths-file", str(d / "paths.txt"),
+                                "--tree-file", str(d / "tree.txt"), "--github-output"], capture_output=True, text=True,
+                               env={**os.environ, "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f"run_product_tests={'false' if waived else 'true'}", out.read_text())
+            self.assertEqual("::warning" in r.stderr, waived)
+            self.assertEqual(summary.exists() and "NOT_RUN" in summary.read_text(encoding="utf-8"), waived)
 
     def test_env_vars_feed_branch_and_title(self):
         r = subprocess.run([sys.executable, str(ROOT / "factory" / "ci_identify.py"), "identify"], input="README.md\n", capture_output=True,
@@ -154,6 +183,12 @@ class TestReport(unittest.TestCase):
         url = "https://github.com/o/r/actions/runs/1"
         self.assertNotIn("--kind ci", C.render_report("merged", "FF-004", [], {"product": "skipped"}, url, {}))
         self.assertNotIn("--kind ci", C.render_report("merged", "", [], {"product": "success"}, url, {}))
+
+    def test_absent_product_tests_are_not_reported_as_not_applicable(self):
+        md = C.render_report("merged", "FF-004", ["factory"], {"product": "skipped"}, "", {"product_tests_absent": True})
+        self.assertIn("NOT_RUN", md)
+        self.assertNotIn("nao se aplica", md)
+        self.assertIn("nao se aplica", C.render_report("merged", "FF-004", ["docs"], {"product": "skipped"}, "", {}))
 
     def test_failures_and_warnings(self):
         md = C.render_report("merged", "FF-001", ["product", "workflows"], {"factory": "failure", "product": "success"}, "",

@@ -140,7 +140,7 @@ Uma checagem nova com o mesmo nome **substitui** a anterior (FAIL corrigido deix
 
 **Regua.** FAIL e rework so com achado `blocker` (critical) ou `high` REAL, com caso concreto que reproduz, ou check obrigatorio da CI vermelho; `medium`, `low` e `info` vao em `findings`, viram pendencia (`followup`) e nunca reprovam nem abrem rodada. Criterio de aceite nao cumprido e `high`; `high` verdadeiro nao e rebaixado para passar.
 
-`ci-pr` PASS (`kind=ci`, URL da execucao do SHA final, registrado pelo chief-of-staff) = todos os checks obrigatorios (`travas`, `factory-tests`, `product-tests`) com `success`. `product-tests` pulado so vale quando a identificacao do job `travas` o dispensou; `factory-tests` roda em todo PR; `cancelled` nao conta.
+`ci-pr` PASS (`kind=ci`, URL da execucao do SHA final, registrado pelo chief-of-staff) = todos os checks obrigatorios (`travas`, `factory-tests`, `product-tests`) com `success`. `product-tests` pulado so vale quando a identificacao do job `travas` o dispensou (so docs/wiki, ou testes do produto ausentes na base e no resultado; ver `ci-cd.md`) e continua `NOT_RUN`; `factory-tests` roda em todo PR; `cancelled` nao conta.
 
 Desfecho (calculado, nunca digitado):
 - `reprovado`: existe FAIL vigente (o card nao fecha; use `rework` ou bloqueie).

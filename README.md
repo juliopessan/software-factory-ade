@@ -84,7 +84,7 @@ Os testes da base do T3 estão em [`UPSTREAM.md`](UPSTREAM.md), inclusive os que
 Novela boa não esconde o vilão:
 
 - **Não há caso de uso real para contar.** A fábrica foi montada e testada, mas nenhum produto saiu dela neste repositório.
-- **Os testes do produto estão ausentes por enquanto.** O check `product-tests` falha em mudanças de código até eles existirem.
+- **Os testes do produto estão ausentes por enquanto.** Até eles existirem, o check `product-tests` é dispensado com um aviso e conta como `NOT_RUN`, nunca como aprovado.
 - **As travas são cinto de segurança, não cofre.** A parede final é a proteção da `main` no GitHub, e o CI fica vermelho se ela não estiver de pé.
 - **O comando `t3` no terminal ainda consegue criar conversas com agentes.** Só as ferramentas internas equivalentes estão negadas.
 - **O Windows nativo é experimental.**
