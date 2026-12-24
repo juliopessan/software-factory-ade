@@ -107,6 +107,20 @@
               chrome: "oklch(0.245899 0.019144 42.044)",
             },
           },
+          ledger: {
+            light: {
+              background: "#f1eee5",
+              foreground: "#17140f",
+              accent: "#17140f",
+              chrome: "#f1eee5",
+            },
+            dark: {
+              background: "#151310",
+              foreground: "#ede9de",
+              accent: "#ede9de",
+              chrome: "#151310",
+            },
+          },
           iris: {
             light: {
               background: "oklch(0.976531 0.003855 303.226)",
@@ -132,6 +146,7 @@
           "system",
           "light",
           "dark",
+          "ledger",
           "t3-chat",
           "grove",
           "ocean",
@@ -213,7 +228,8 @@
         };
 
         try {
-          const storedTheme = window.localStorage.getItem("t3code:theme");
+          // Ledger, dark, until the user picks a theme. Mirrors readThemePreference.
+          const storedTheme = window.localStorage.getItem("t3code:theme") ?? "ledger";
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
             "t3-chat-dark": "t3-chat",
@@ -223,8 +239,7 @@
             "t3-iris": "iris",
           };
           const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
-          const themeId =
-            storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
+          const themeId = LEGACY_THEME_IDS[storedTheme] ?? storedTheme;
           const legacyMode = isLegacyT3ChatDark ? "dark" : null;
           const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
           const customTheme = builtInModes ? null : findCustomTheme(themeId);
@@ -240,9 +255,13 @@
             storedTheme === "dark" ||
             storedTheme === "system" ||
             themeModes !== null;
-          const theme = isKnownTheme && storedTheme ? storedTheme : "system";
+          const theme = isKnownTheme ? storedTheme : "system";
           const isThemed = isKnownTheme && themeModes !== null;
-          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const baseAppearance = customTheme
+            ? customTheme.appearance
+            : themeId === "ledger"
+              ? "dark"
+              : "light";
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
             THEME_APPEARANCE_MODE_STORAGE_KEY,
@@ -348,7 +367,7 @@
           }
           // A resolved half is a selection even when the base theme is gone
           // (deleting the base leaves the mix pointing at a real theme).
-          const hasSelection = halfThemeId !== null || (isKnownTheme && storedTheme !== null);
+          const hasSelection = halfThemeId !== null || isKnownTheme;
           if (hasSelection) {
             document.documentElement.dataset.themeSelected = "true";
           } else {
@@ -668,13 +687,13 @@
         white-space: nowrap;
       }
     </style>
-    <title>T3 Code (Beta)</title>
+    <title>Software Factory ADE (Beta)</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="Software Factory ADE splash screen">
+          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Software Factory ADE" />
         </div>
       </div>
     </div>

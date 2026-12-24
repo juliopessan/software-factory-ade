@@ -7,6 +7,7 @@ import {
 import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { type TimelineWorkEntry, type TimelineRow } from "./timelineRowContext";
+import { THINKING_LABEL, THOUGHT_LABEL } from "./thinkingStatus";
 import { type WorkEntryIconName } from "./TimelineToolActivityIcon";
 
 export function toolGroupSummaryIconName(
@@ -239,5 +240,5 @@ export function remarkThoughtPreview(fallback: string) {
   };
 }
 
-export const THOUGHT_PREVIEW_PLUGINS: PluggableList = [[remarkThoughtPreview, "Thought"]];
-export const THINKING_PREVIEW_PLUGINS: PluggableList = [[remarkThoughtPreview, "Thinking"]];
+export const THOUGHT_PREVIEW_PLUGINS: PluggableList = [[remarkThoughtPreview, THOUGHT_LABEL]];
+export const THINKING_PREVIEW_PLUGINS: PluggableList = [[remarkThoughtPreview, THINKING_LABEL]];
