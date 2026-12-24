@@ -102,6 +102,15 @@ export function DraftHeroHeadline({
   const highlightedPickerValueRef = useRef<string | null>(null);
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
 
+  const mascotEnvironmentId = activeProjectRef?.environmentId ?? primaryEnvironmentId;
+  const connectionPhase = environments.find(
+    (environment) => environment.environmentId === mascotEnvironmentId,
+  )?.connection.phase;
+  const connectionLost =
+    connectionPhase === "offline" ||
+    connectionPhase === "reconnecting" ||
+    connectionPhase === "error" ||
+    connectionPhase === "unsupported";
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
@@ -415,7 +424,7 @@ export function DraftHeroHeadline({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       <div className="pointer-events-auto mb-5 hidden [@media(min-height:44rem)]:block">
-        <FactoryMascot />
+        <FactoryMascot connectionLost={connectionLost} />
       </div>
       {hasResolvedProject && !isScratchDraft ? (
         <DraftHeroProjectHeading projectName={activeProjectTitle ?? "Choose a project"}>
