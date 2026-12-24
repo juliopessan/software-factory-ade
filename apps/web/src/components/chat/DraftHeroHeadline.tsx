@@ -1,13 +1,20 @@
 import type { DraftId } from "~/composerDraftStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
-import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  resolveEnvironmentMachineKind,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { FolderPlusIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
+import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useRef, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
+import { environmentCatalog } from "~/connection/catalog";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
@@ -51,6 +58,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { FactoryMascot } from "./FactoryMascot";
+import { isMascotConnectionLost } from "./factoryMascotMood";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -58,6 +66,22 @@ import { resolveProjectDefaultProviderModelSelection } from "../../providerInsta
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
 const ADD_PROJECT_VALUE = "add-project";
+
+const NO_CONNECTION_LOST_ATOM = Atom.make(false);
+
+// A boolean, so connection progress does not re-render the hero.
+const mascotConnectionLostAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    isMascotConnectionLost(
+      AsyncResult.getOrElse(
+        get(environmentCatalog.stateAtom(environmentId)),
+        () => AVAILABLE_CONNECTION_STATE,
+      ),
+      get(environmentCatalog.catalogValueAtom).entries.get(environmentId)?.unsupportedReason !==
+        undefined,
+    ),
+  ),
+);
 
 interface PickerItem {
   readonly value: string;
@@ -103,14 +127,11 @@ export function DraftHeroHeadline({
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
 
   const mascotEnvironmentId = activeProjectRef?.environmentId ?? primaryEnvironmentId;
-  const connectionPhase = environments.find(
-    (environment) => environment.environmentId === mascotEnvironmentId,
-  )?.connection.phase;
-  const connectionLost =
-    connectionPhase === "offline" ||
-    connectionPhase === "reconnecting" ||
-    connectionPhase === "error" ||
-    connectionPhase === "unsupported";
+  const connectionLost = useAtomValue(
+    mascotEnvironmentId === null
+      ? NO_CONNECTION_LOST_ATOM
+      : mascotConnectionLostAtom(mascotEnvironmentId),
+  );
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );

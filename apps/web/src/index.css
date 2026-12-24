@@ -2446,7 +2446,8 @@ code {
   }
 
   [data-mood="calm"][data-gesture="wave"] .mascot-eyes,
-  [data-mood="calm"][data-gesture="puff"] .mascot-eyes {
+  [data-mood="calm"][data-gesture="puff"] .mascot-eyes,
+  [data-gesture="tap"] .mascot-eyes {
     animation: mascot-blink 0.32s 1;
   }
 

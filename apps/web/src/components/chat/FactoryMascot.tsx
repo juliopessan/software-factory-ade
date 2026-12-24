@@ -16,7 +16,7 @@ const MOOD_GESTURE: Record<MascotMood, Gesture | null> = {
   calm: null,
   attentive: null,
   happy: "puff",
-  impatient: "tap",
+  impatient: null,
   nervous: "shiver",
   irritated: "fume",
   asleep: "snooze",
@@ -65,7 +65,8 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
     }
   }
   // No animation runs under reduced motion, so no animationend would ever clear it.
-  if (reducedMotion && gesture !== null) setGesture(null);
+  // A hidden page drops the gesture too, except the entrance, which still has to be seen.
+  if (gesture !== null && (reducedMotion || (!visible && gesture !== "arrive"))) setGesture(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- composer events and one timer drive the mood
   useEffect(() => {
@@ -157,6 +158,8 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer starts the next idle gesture
   useEffect(() => {
+    // The next gesture counts from the return to the page.
+    if (!visible) idleStartedRef.current = null;
     if (gesture !== null || reducedMotion || !visible) return;
     if (mood === "happy" || mood === "irritated") return;
     // Counted from the last start, so mood changes cannot keep postponing the blink.
@@ -169,9 +172,13 @@ export function FactoryMascot({ connectionLost }: { readonly connectionLost: boo
         else if (mood === "asleep") setGesture("snooze");
         else if (mood === "attentive") setGesture("blink");
         else if (mood === "impatient") {
-          setGesture(impatientCountRef.current++ % 2 === 0 ? "blink" : "tap");
+          // Read, then add: a postfix ++ on ref.current yields the new value under React Compiler.
+          const count = impatientCountRef.current;
+          impatientCountRef.current = count + 1;
+          setGesture(count % 2 === 0 ? "tap" : "blink");
         } else {
-          const count = calmCountRef.current++;
+          const count = calmCountRef.current;
+          calmCountRef.current = count + 1;
           setGesture(
             count % 4 === 3 ? CALM_EXTRAS[Math.floor(count / 4) % CALM_EXTRAS.length]! : "blink",
           );
