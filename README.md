@@ -85,7 +85,7 @@ flowchart LR
 
 A primeira cliente da fábrica foi ela mesma. A tela da Factory, o mascote e os testes da interface no CI, entre outros, saíram de **oito cards** feitos pelo próprio ciclo.
 
-Três deles voltaram para a construção. No FF-005, o QA percebeu que o mascote não piscava no ritmo combinado. No FF-006, o CI ficou vermelho. Os dois foram corrigidos, verificados de novo e só então entregues. Os oito foram mesclados por uma pessoa.
+Três deles voltaram para a construção. No FF-006, o CI ficou vermelho, e o card só foi entregue depois de corrigido e verificado de novo. No FF-005, o QA percebeu que o mascote não piscava no ritmo combinado, mas a primeira versão já tinha sido mesclada: a correção entrou em [outro pull request](https://github.com/juliopessan/software-factory-ade/pull/15). Quem mesclou os oito foi uma pessoa.
 
 <!-- prettier-ignore -->
 | O que foi verificado | Resultado |
