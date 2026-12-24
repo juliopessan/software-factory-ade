@@ -1,3 +1,5 @@
+import type { SupervisorConnectionState } from "@t3tools/client-runtime/connection";
+
 export type MascotMood =
   | "calm"
   | "attentive"
@@ -56,4 +58,24 @@ export function pokeMascot(facts: MascotFacts, now: number): MascotFacts {
   return pokes.length < POKES_TO_IRRITATE
     ? { ...facts, pokes }
     : { ...facts, pokes: [], irritatedUntil: now + IRRITATED_MS };
+}
+
+/** Lost means an earlier session is gone; a first connection that is slow or fails is not. */
+export function isMascotConnectionLost(
+  { phase, generation }: Pick<SupervisorConnectionState, "phase" | "generation">,
+  unsupported: boolean,
+): boolean {
+  switch (phase) {
+    case "connected":
+      return false;
+    // An attempt already carries the generation it would establish.
+    case "connecting":
+      return generation > 1;
+    case "available":
+      return unsupported && generation > 0;
+    case "offline":
+    case "backoff":
+    case "blocked":
+      return generation > 0;
+  }
 }

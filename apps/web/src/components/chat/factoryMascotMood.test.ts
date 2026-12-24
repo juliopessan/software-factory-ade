@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isMascotConnectionLost,
   mascotMoodAt,
   nextMascotMoodChangeAt,
   pokeMascot,
@@ -34,6 +35,26 @@ describe("factoryMascotMood", () => {
   ] as const)("is %s given %o at %i", (mood, facts, now) => {
     expect(mascotMoodAt({ ...rested, ...facts }, now)).toBe(mood);
   });
+
+  it.each([
+    [false, "connected", 2, false],
+    [false, "connecting", 1, false],
+    [true, "connecting", 2, false],
+    [false, "offline", 0, false],
+    [true, "offline", 1, false],
+    [false, "backoff", 0, false],
+    [true, "backoff", 1, false],
+    [false, "blocked", 0, false],
+    [true, "blocked", 1, false],
+    [false, "available", 1, false],
+    [false, "available", 0, true],
+    [true, "available", 1, true],
+  ] as const)(
+    "reports a lost connection as %s when %s at generation %i, unsupported %s",
+    (lost, phase, generation, unsupported) => {
+      expect(isMascotConnectionLost({ phase, generation }, unsupported)).toBe(lost);
+    },
+  );
 
   it("is irritated by four pokes in the window, without extending it", () => {
     const irritated = poked([0, 1_000, 2_000, 3_000]);

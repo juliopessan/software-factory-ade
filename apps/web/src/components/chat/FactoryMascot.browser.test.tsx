@@ -81,6 +81,18 @@ describe("FactoryMascot", () => {
     await advanceIdle();
     expect(svg.dataset.mood).toBe("calm");
     expect(svg.dataset.gesture).toBe("blink");
+
+    // Left in the middle of a gesture, the next one counts from the return.
+    visibility = "hidden";
+    await dispatch(document, new Event("visibilitychange"));
+    await advance(200_000);
+    visibility = "visible";
+    await dispatch(document, new Event("visibilitychange"));
+    expect(svg.dataset.gesture).toBeUndefined();
+    await advance(2_999);
+    expect(svg.dataset.gesture).toBeUndefined();
+    await advance(LONGEST_IDLE_MS - 2_999);
+    expect(svg.dataset.gesture).toBe("blink");
   });
 
   it("changes expression without movement under reduced motion", async () => {
@@ -156,6 +168,53 @@ describe("FactoryMascot", () => {
       await finishGesture(svg);
     }
     expect(gestures).toEqual(new Set(["blink", "look", "wave", "puff"]));
+  });
+
+  it("blinks at most every six seconds while impatient, also while tapping", async () => {
+    using _random = vi.spyOn(Math, "random").mockReturnValue(0.999_999);
+    using _timers = fakeTimers();
+    const mountedAt = fakeNow();
+    // No router: the mascot has no links or navigation hooks.
+    await using screen = await render(composer(), { router: false });
+    const svg = mascot(screen);
+    const eyes = svg.querySelector(".mascot-eyes")!;
+    await finishGesture(svg);
+
+    // A calm blink one second before the mood turns.
+    await advance(mountedAt + 44_000 - fakeNow());
+    await finishGesture(svg);
+    await advance(1);
+    let previousStart = fakeNow();
+    await finishGesture(svg);
+    await advance(mountedAt + 45_000 - fakeNow());
+    expect(svg.dataset.mood).toBe("impatient");
+    // Entering the mood does not blink right after the previous blink.
+    expect(svg.dataset.gesture).toBeUndefined();
+
+    const gestures: (string | undefined)[] = [];
+    for (let count = 0; count < 4; count += 1) {
+      await advance(previousStart + LONGEST_IDLE_MS - fakeNow());
+      expect(svg.dataset.mood).toBe("impatient");
+      expect(getComputedStyle(eyes).animationName).toBe("mascot-blink");
+      previousStart = fakeNow();
+      gestures.push(svg.dataset.gesture);
+      await finishGesture(svg);
+    }
+    expect(gestures).toEqual(["tap", "blink", "tap", "blink"]);
+  });
+
+  it("is happy under the pointer, then calms down", async () => {
+    using _timers = fakeTimers();
+    // No router: the mascot has no links or navigation hooks.
+    await using screen = await render(composer(), { router: false });
+    const svg = mascot(screen);
+
+    // React derives onPointerEnter from pointerover.
+    await dispatch(svg, new PointerEvent("pointerover", { bubbles: true }));
+    expect(svg.dataset.mood).toBe("happy");
+    expect(svg.dataset.gesture).toBe("puff");
+    await advance(2_500);
+    expect(svg.dataset.mood).toBe("calm");
   });
 
   it.each([
