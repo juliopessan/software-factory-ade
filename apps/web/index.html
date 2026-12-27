@@ -450,60 +450,83 @@
         gap: 20px;
       }
 
-      #boot-mark {
-        --boot-unit: 12px;
-        position: relative;
-        width: 144px;
-        height: 144px;
+      #boot-mascot {
+        display: block;
+        flex: none;
+        width: 160px;
+        height: 150px;
+        overflow: visible;
+        forced-color-adjust: none;
+        pointer-events: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
       }
 
-      @media (forced-colors: active) {
-        #boot-mark {
-          color: CanvasText;
-          forced-color-adjust: none;
-        }
+      #boot-mascot .boot-hit {
+        pointer-events: all;
       }
 
-      #boot-mark i {
-        position: absolute;
-        left: calc(var(--x) * var(--boot-unit));
-        top: calc(var(--y) * var(--boot-unit));
-        width: calc(var(--w) * var(--boot-unit));
-        height: calc(var(--h) * var(--boot-unit));
-        background: currentColor;
+      #boot-mascot * {
+        transform-box: fill-box;
+        transform-origin: center;
       }
 
-      #boot-mark i.boot-bar {
-        background: #e07a3c;
-        transform-origin: left;
+      #boot-mascot :is(.boot-mount, .boot-hop) {
+        transform-origin: bottom;
       }
 
-      #boot-mark i.boot-spark {
-        background: #e07a3c;
+      #boot-mascot .boot-body {
+        fill: #e07a3c;
+      }
+
+      #boot-mascot .boot-shade {
+        fill: #c9622a;
+      }
+
+      #boot-mascot
+        :is(.boot-puff, .boot-face-happy, .boot-face-impatient, .boot-face-nervous, .boot-sweat) {
         opacity: 0;
       }
 
-      #boot-run {
-        position: absolute;
-        left: 0;
-        top: 132px;
-        width: 144px;
-        height: 12px;
-        overflow: hidden;
+      #boot-mascot .boot-poke {
+        visibility: hidden;
       }
 
-      #boot-run b {
-        position: absolute;
-        inset: 0 auto 0 0;
-        width: 36px;
-        background: #f6c08f;
-        transform: translateX(-36px);
+      /* Hover and press must never touch animation or display, or the timeline delays restart. */
+      @media (hover: hover) {
+        #boot-mascot:hover .boot-timeline {
+          visibility: hidden;
+        }
+
+        #boot-mascot:hover .boot-poke-happy {
+          visibility: visible;
+        }
+      }
+
+      #boot-mascot:active .boot-timeline,
+      #boot-mascot:active .boot-poke-happy {
+        visibility: hidden;
+      }
+
+      #boot-mascot:active .boot-poke-irritated {
+        visibility: visible;
+      }
+
+      #boot-mascot:active .boot-body {
+        fill: #d9532f;
+      }
+
+      #boot-mascot:active .boot-shade {
+        fill: #b53d1f;
       }
 
       #boot-name {
         font-size: 15px;
         font-weight: 500;
         letter-spacing: -0.01em;
+        line-height: 22px;
       }
 
       #boot-name span {
@@ -511,20 +534,59 @@
       }
 
       @media (prefers-reduced-motion: no-preference) {
-        #boot-mark i.boot-block {
-          animation: boot-drop 0.42s cubic-bezier(0.2, 1.25, 0.4, 1) calc(var(--n) * 45ms) backwards;
+        #boot-mascot .boot-mount {
+          animation: boot-arrive 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) backwards;
         }
 
-        #boot-mark i.boot-bar {
-          animation: boot-grow 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) 0.5s backwards;
+        #boot-mascot .boot-hop {
+          animation: boot-hop 0.5s ease-out 0.8s;
         }
 
-        #boot-mark i.boot-spark {
-          animation: boot-fly 0.5s ease-out 0.72s;
+        #boot-mascot .boot-puff {
+          animation: boot-puff 1s ease-out calc(700ms + var(--n) * 160ms);
         }
 
-        #boot-run b {
-          animation: boot-sweep 1.3s cubic-bezier(0.45, 0, 0.55, 1) 1s 12;
+        #boot-mascot .boot-face-calm {
+          animation: boot-phase-calm 10s step-end both;
+        }
+
+        #boot-mascot .boot-face-happy {
+          animation: boot-phase-happy 10s step-end both;
+        }
+
+        #boot-mascot .boot-face-impatient {
+          animation: boot-phase-impatient 10s step-end both;
+        }
+
+        #boot-mascot :is(.boot-face-nervous, .boot-sweat) {
+          animation: boot-phase-nervous 10s step-end both;
+        }
+
+        #boot-mascot .boot-blink {
+          animation:
+            boot-blink 0.24s 2.6s,
+            boot-blink 0.24s 4.5s;
+        }
+
+        #boot-mascot .boot-look {
+          animation: boot-look 1.2s step-end 3.1s;
+        }
+
+        #boot-mascot .boot-foot {
+          animation:
+            boot-tap 0.3s steps(1, end) 5.3s 3,
+            boot-tap 0.3s steps(1, end) 7s 3,
+            boot-tap 0.3s steps(1, end) 8.7s 3;
+        }
+
+        #boot-mascot .boot-shake {
+          animation:
+            boot-shiver 0.12s linear 10.2s 4,
+            boot-shiver 0.12s linear 12s 4,
+            boot-shiver 0.12s linear 13.8s 4,
+            boot-shiver 0.12s linear 15.6s 4,
+            boot-shiver 0.12s linear 17.4s 4,
+            boot-shiver 0.12s linear 19.2s 4;
         }
 
         #boot-name {
@@ -532,22 +594,118 @@
         }
       }
 
-      @keyframes boot-drop {
+      @keyframes boot-arrive {
         from {
           opacity: 0;
-          transform: translateY(-34px);
+          transform: translateY(8px) scaleY(0.7);
         }
       }
 
-      @keyframes boot-grow {
-        from {
-          transform: scaleX(0);
+      @keyframes boot-hop {
+        30% {
+          transform: scaleY(0.9);
+        }
+
+        60% {
+          transform: translateY(-1.5px) scaleY(1.04);
         }
       }
 
-      @keyframes boot-sweep {
-        to {
-          transform: translateX(144px);
+      @keyframes boot-puff {
+        0% {
+          opacity: 0;
+          transform: none;
+        }
+
+        20% {
+          opacity: 1;
+        }
+
+        100% {
+          opacity: 0;
+          transform: translate(calc(var(--n) * 1px - 1px), -5px);
+        }
+      }
+
+      @keyframes boot-phase-calm {
+        0%,
+        22% {
+          opacity: 1;
+        }
+
+        6%,
+        50%,
+        100% {
+          opacity: 0;
+        }
+      }
+
+      @keyframes boot-phase-happy {
+        0%,
+        22%,
+        100% {
+          opacity: 0;
+        }
+
+        6% {
+          opacity: 1;
+        }
+      }
+
+      @keyframes boot-phase-impatient {
+        0%,
+        100% {
+          opacity: 0;
+        }
+
+        50% {
+          opacity: 1;
+        }
+      }
+
+      @keyframes boot-phase-nervous {
+        0% {
+          opacity: 0;
+        }
+
+        100% {
+          opacity: 1;
+        }
+      }
+
+      @keyframes boot-blink {
+        50% {
+          transform: scaleY(0.1);
+        }
+      }
+
+      @keyframes boot-look {
+        20% {
+          transform: translateX(-1px);
+        }
+
+        55% {
+          transform: translateX(1px);
+        }
+
+        90% {
+          transform: none;
+        }
+      }
+
+      @keyframes boot-tap {
+        50% {
+          transform: translateY(-1px);
+        }
+      }
+
+      @keyframes boot-shiver {
+        25% {
+          transform: translateX(-0.5px);
+        }
+
+        75% {
+          transform: translateX(0.5px);
         }
       }
 
@@ -555,18 +713,6 @@
         from {
           opacity: 0;
           transform: translateY(6px);
-        }
-      }
-
-      @keyframes boot-fly {
-        0% {
-          opacity: 1;
-          transform: none;
-        }
-
-        100% {
-          opacity: 0;
-          transform: translate(var(--dx), var(--dy));
         }
       }
 
@@ -805,31 +951,63 @@
     <div id="root">
       <div id="boot-shell">
         <div id="boot-brand" role="img" aria-label="Software Factory ADE">
-          <div id="boot-mark" aria-hidden="true">
-            <i class="boot-block" style="--x: 0; --y: 8; --w: 5; --h: 2; --n: 0"></i>
-            <i class="boot-block" style="--x: 3; --y: 6; --w: 2; --h: 2; --n: 2"></i>
-            <i class="boot-block" style="--x: 0; --y: 4; --w: 5; --h: 2; --n: 4"></i>
-            <i class="boot-block" style="--x: 0; --y: 2; --w: 2; --h: 2; --n: 6"></i>
-            <i class="boot-block" style="--x: 0; --y: 0; --w: 5; --h: 2; --n: 8"></i>
-            <i class="boot-block" style="--x: 7; --y: 6; --w: 2; --h: 4; --n: 1"></i>
-            <i class="boot-block" style="--x: 7; --y: 4; --w: 4; --h: 2; --n: 3"></i>
-            <i class="boot-block" style="--x: 7; --y: 2; --w: 2; --h: 2; --n: 5"></i>
-            <i class="boot-block" style="--x: 7; --y: 0; --w: 5; --h: 2; --n: 7"></i>
-            <i class="boot-bar" style="--x: 0; --y: 11; --w: 12; --h: 1"></i>
-            <i
-              class="boot-spark"
-              style="--x: 12; --y: 11; --w: 0.5; --h: 0.5; --dx: 22px; --dy: -18px"
-            ></i>
-            <i
-              class="boot-spark"
-              style="--x: 12; --y: 11; --w: 0.5; --h: 0.5; --dx: 30px; --dy: -4px"
-            ></i>
-            <i
-              class="boot-spark"
-              style="--x: 12; --y: 11; --w: 0.5; --h: 0.5; --dx: 12px; --dy: -28px"
-            ></i>
-            <div id="boot-run"><b></b></div>
-          </div>
+          <svg id="boot-mascot" aria-hidden="true" viewBox="0 0 16 15" shape-rendering="crispEdges">
+            <g fill="#f6c08f">
+              <rect class="boot-puff" style="--n: 0" x="3" y="0" width="1" height="1" />
+              <rect class="boot-puff" style="--n: 1" x="3" y="0" width="1" height="1" />
+              <rect class="boot-puff" style="--n: 2" x="3" y="0" width="1" height="1" />
+            </g>
+            <g class="boot-mount">
+              <g class="boot-hop">
+                <g class="boot-shake">
+                  <path fill="#b5521f" d="M3 1h2v4H3z" />
+                  <path fill="#f6c08f" d="M3 1h2v1H3z" />
+                  <path class="boot-shade" d="M6 2h1v1h1v1h1v1H6zM10 2h1v1h1v1h1v1h-3z" />
+                  <path class="boot-body" d="M2 5h12v8H2z" />
+                  <path class="boot-shade" d="M2 12h12v1H2z" />
+                  <path class="boot-body" d="M0 8h2v2H0z" />
+                  <path class="boot-body" d="M14 8h2v2h-2z" />
+                  <path fill="#8f3f16" d="M3 13h3v1H3z" />
+                  <path class="boot-foot" fill="#8f3f16" d="M10 13h3v1h-3z" />
+                  <path fill="#241813" d="M3 6h10v5H3z" />
+                  <g class="boot-timeline">
+                    <g class="boot-face-calm" fill="#ffe3c4">
+                      <g class="boot-look">
+                        <path class="boot-blink" d="M5 7h1v2h-1zM10 7h1v2h-1z" />
+                      </g>
+                    </g>
+                    <path
+                      class="boot-face-happy"
+                      fill="#ffe3c4"
+                      d="M4 8h1v1h-1zM5 7h1v1h-1zM6 8h1v1h-1zM9 8h1v1h-1zM10 7h1v1h-1zM11 8h1v1h-1zM7 10h2v1h-2z"
+                    />
+                    <path
+                      class="boot-face-impatient"
+                      fill="#ffe3c4"
+                      d="M5 7h2v1h-2zM10 7h2v1h-2zM6 8h1v1h-1zM11 8h1v1h-1zM7 10h2v1h-2z"
+                    />
+                    <path
+                      class="boot-face-nervous"
+                      fill="#ffe3c4"
+                      d="M5 7h1v1h-1zM10 7h1v1h-1zM6 10h1v1h-1zM7 9h1v1h-1zM8 10h1v1h-1zM9 9h1v1h-1z"
+                    />
+                    <path class="boot-sweat" fill="#8ec5e8" d="M14 4h1v2h-1zM1 5h1v1H1z" />
+                  </g>
+                  <g fill="#ffe3c4">
+                    <path
+                      class="boot-poke boot-poke-happy"
+                      d="M4 8h1v1h-1zM5 7h1v1h-1zM6 8h1v1h-1zM9 8h1v1h-1zM10 7h1v1h-1zM11 8h1v1h-1zM7 10h2v1h-2z"
+                    />
+                    <path
+                      class="boot-poke boot-poke-irritated"
+                      d="M4 6h1v1h-1zM5 7h1v2h-1zM11 6h1v1h-1zM10 7h1v2h-1zM7 9h2v1h-2zM6 10h1v1h-1zM9 10h1v1h-1z"
+                    />
+                  </g>
+                </g>
+              </g>
+            </g>
+            <rect class="boot-hit" fill="transparent" x="0" y="0" width="16" height="15" />
+          </svg>
           <div id="boot-name" aria-hidden="true">Software Factory <span>ADE</span></div>
         </div>
       </div>
