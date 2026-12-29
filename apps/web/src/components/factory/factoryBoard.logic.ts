@@ -4,15 +4,50 @@ export type FactoryReadyBoard = Extract<FactoryBoard, { state: "ready" }>;
 type UnreadableReason = FactoryReadyBoard["unreadable"][number]["reason"];
 type FactoryEvidence = FactoryCard["evidence"][number];
 
-const FACTORY_COLUMNS = [
+/** The stages of the line, in order; "blocked" sits outside of it. */
+export const LINE_COLUMNS = [
   "backlog",
   "ready",
   "build",
   "qa",
   "review",
-  "blocked",
   "done",
 ] as const satisfies ReadonlyArray<FactoryCard["column"]>;
+
+interface ColumnMove {
+  readonly id: string;
+  readonly from: FactoryCard["column"];
+  readonly to: FactoryCard["column"];
+  readonly attempts: number;
+}
+
+/** Cards present in both readings whose column differs; arriving or leaving is not a move. */
+export function columnMoves(
+  previous: ReadonlyArray<FactoryCard>,
+  next: ReadonlyArray<FactoryCard>,
+): ColumnMove[] {
+  const columns = new Map(previous.map((card) => [card.id, card.column]));
+  return next.flatMap(({ id, column, attempts }) => {
+    const from = columns.get(id);
+    return from === undefined || from === column ? [] : [{ id, from, to: column, attempts }];
+  });
+}
+
+export function movesNotice(
+  moves: ReadonlyArray<ColumnMove>,
+  labels: Record<FactoryCard["column"], string>,
+): string {
+  if (moves.length > 3) return `${moves.length} cards mudaram de etapa.`;
+  return moves
+    .map(({ id, from, to, attempts }) => {
+      if (to === "blocked") return `${id} parou em ${labels.blocked}.`;
+      if (to === "build" && (from === "qa" || from === "review")) {
+        return `${id} voltou para ${labels.build}: tentativa ${attempts} de 2.`;
+      }
+      return `${id} passou para ${labels[to]}.`;
+    })
+    .join(" ");
+}
 
 export type AttentionItem =
   | {
@@ -127,13 +162,6 @@ export function buildAttention(board: FactoryReadyBoard): AttentionItem[] {
     message: UNREADABLE_MESSAGES[file.reason],
   }));
   return [...merges, ...blocked, ...followups, ...unreadable];
-}
-
-export function groupByColumn(cards: ReadonlyArray<FactoryCard>) {
-  return FACTORY_COLUMNS.map((column) => ({
-    column,
-    cards: cards.filter((card) => card.column === column),
-  }));
 }
 
 /** A stale PASS proves nothing now: it reads as NOT_RUN, except in history, which keeps the record. */

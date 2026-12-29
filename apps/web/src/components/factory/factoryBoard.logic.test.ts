@@ -4,10 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { factoryCard } from "./factoryBoard.fixtures";
 import {
   buildAttention,
+  columnMoves,
   evidenceView,
   factoryViewState,
+  movesNotice,
   pullRequestUrl,
 } from "./factoryBoard.logic";
+import { COLUMN_LABELS } from "./factoryBadges";
 
 const delivery = (kind: string, url: string, current = true) => ({
   kind,
@@ -181,4 +184,37 @@ it("tells a board the server keeps retrying from a failed subscription", () => {
     kind: "error",
     retrying: false,
   });
+});
+
+const at = (n: number, column: FactoryCard["column"], attempts = 0) =>
+  factoryCard({ id: `FF-00${n}`, column, attempts });
+
+it.each([
+  ["a step forward", [at(1, "build")], [at(1, "qa")], "FF-001 passou para QA."],
+  [
+    "rework from QA and review",
+    [at(1, "qa"), at(2, "review")],
+    [at(1, "build", 1), at(2, "build", 2)],
+    "FF-001 voltou para Construção: tentativa 1 de 2. FF-002 voltou para Construção: tentativa 2 de 2.",
+  ],
+  [
+    "into and out of blocked",
+    [at(1, "qa"), at(2, "blocked")],
+    [at(1, "blocked", 3), at(2, "build", 2)],
+    "FF-001 parou em Bloqueado. FF-002 passou para Construção.",
+  ],
+  [
+    "more than three",
+    [at(1, "backlog"), at(2, "backlog"), at(3, "backlog"), at(4, "backlog")],
+    [at(1, "ready"), at(2, "ready"), at(3, "ready"), at(4, "ready")],
+    "4 cards mudaram de etapa.",
+  ],
+  [
+    "cards that arrive, leave or stay",
+    [at(1, "qa"), at(2, "qa")],
+    [at(1, "qa"), at(3, "done")],
+    "",
+  ],
+])("announces %s", (_name, previous, next, notice) => {
+  expect(movesNotice(columnMoves(previous, next), COLUMN_LABELS)).toBe(notice);
 });

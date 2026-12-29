@@ -127,7 +127,7 @@ function FactoryContent({ state, onRetry }: { state: FactoryViewState; onRetry: 
       return (
         <>
           {state.error === null ? null : <ErrorNotice message={state.error} onRetry={onRetry} />}
-          <FactoryBoardView board={state.board} />
+          <FactoryBoardView board={state.board} offline={state.offline} />
         </>
       );
   }
