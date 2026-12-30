@@ -1,0 +1,6 @@
+{
+  "name": "travas",
+  "version": "0.1.0",
+  "description": "Liga as travas da Software Factory nas sessoes de nuvem, onde o Claude Code nao le os hooks do repositorio",
+  "author": { "name": "Software Factory ADE" }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "software-factory-ade",
+  "owner": { "name": "Software Factory ADE" },
+  "description": "Plugins opcionais da Software Factory",
+  "plugins": [
+    {
+      "name": "travas",
+      "source": "./plugins/travas",
+      "description": "Liga as travas da Software Factory nas sessoes de nuvem, onde o Claude Code nao le os hooks do repositorio"
+    }
+  ]
+}

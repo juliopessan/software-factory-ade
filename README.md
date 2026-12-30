@@ -161,6 +161,8 @@ node apps/server/dist/bin.mjs serve
 > [!IMPORTANT]
 > Mantenha as conversas em **Local**. O quadro não é versionado e aparece vazio em um worktree criado pela interface.
 
+**Vai usar threads de nuvem do Claude?** Lá as travas do repositório não são carregadas. Quem quiser pode ligá-las na própria conta com o plugin opcional `travas`: [como instalar](docs/specs/team-setup.md#travas-na-nuvem-opcional).
+
 ## Para se aprofundar
 
 | Quero...                                               | Leia                                                       |

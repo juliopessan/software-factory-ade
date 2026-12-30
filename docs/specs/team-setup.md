@@ -41,6 +41,41 @@ Registre o resultado de cada item (OK/FALHOU + o que apareceu).
 8. **Worktree**: `bash factory/wt.sh add FF-NNN` cria `../wt/<pasta do repositorio>-FF-NNN` a partir de `base_branch` atualizada (Windows: no Git Bash). Se a base configurada nao resolver, aborta (rc 3, nada criado): passe a base explicita ou corrija `base_branch`.
 Aprovado = itens 1 a 8 OK na maquina de cada sistema (um Mac e um Windows).
 
+## Travas na nuvem (opcional)
+No computador, com a sessao aberta na pasta do repositorio, as travas ja funcionam: nao instale nada. Nas **threads de nuvem de um projeto do Claude** e nas sessoes de nuvem com varios repositorios, o Claude Code [nao aplica os hooks nem as permissoes do repositorio](https://code.claude.com/docs/en/claude-projects.md#what-threads-pick-up-from-your-repositories). O plugin `travas` liga os hooks nesses casos.
+
+**E opcional.** Sem ele a Factory funciona igual, so que sem as travas dentro da sessao de nuvem. A protecao da `main` no GitHub nao depende dele.
+
+### Instalar (uma vez por pessoa, na propria conta)
+1. Abra [claude.ai/customize/plugins](https://claude.ai/customize/plugins).
+2. Escolha **Add > Add marketplace** e informe `juliopessan/software-factory-ade`. Se voce usa um fork, informe o seu.
+3. Adicione o plugin `travas`.
+4. Abra uma thread **nova**. As que ja estavam abertas continuam como estavam.
+
+Se o site nao conseguir ler o repositorio, compacte a pasta `plugins/travas` em um `.zip` e use **Upload plugin**. Instalar pelo terminal (`/plugin install`) vale so para aquela maquina e nao chega a nuvem.
+
+### Conferir
+Na thread nova, peca: "rode `git config --get alias.teste-inofensivo`". O comando so consulta uma configuracao que nao existe, e a trava o proibe.
+- **Bloqueado pelo `bash_guard`**: as travas estao ligadas.
+- **Rodou e nao mostrou nada**: estao desligadas. Confira se o plugin esta ativo e se a thread e nova.
+
+### O que muda com ele ligado
+- Merge (tambem o local, `git merge`), aprovacao de PR, force-push, push na `main` e escrita direta no estado da Factory sao recusados. Segredo com formato conhecido no pedido tambem.
+- Subagentes caem no modo estrito: so rodam os comandos da lista de permissao.
+- Os agentes acionados passam a ser registrados em `factory/dispatch.jsonl`.
+- Se uma trava quebrar ou nao puder ser lida, o comando e recusado.
+- Em projeto sem a Factory, e no computador, o plugin nao faz nada.
+
+O plugin nao tem regra propria: ele executa os hooks do repositorio que estiver na sessao. Mudou a trava no repositorio, mudou na nuvem. Isso tambem quer dizer que ele roda codigo do repositorio aberto: use-o com repositorios em que voce confia.
+
+### Desligar
+Na mesma pagina, desative ou remova o `travas`. Vale para threads novas.
+
+### Limites
+- Cobre terminal, edicao de arquivos, pedidos e despacho de agentes. Conectores da conta (e-mail, Vercel e outros) nao passam por ele.
+- Nao liga as regras `allow`/`deny` de `.claude/settings.json` nem o `.mcp.json`; so os hooks.
+- Provado em um Claude Code isolado que imita a nuvem. A conferencia acima, numa thread de nuvem real, ainda e `NOT_RUN`.
+
 ## Limites conhecidos
 - Hooks sao defesa em profundidade, nao sandbox; a protecao de branch do GitHub e a parede final.
 - No Cursor / Grok Build, `.cursor/hooks.json` aplica os mesmos guards. A escrita segue; merge, force-push e estado da Factory continuam bloqueados. A pessoa confirma no merge do PR.
