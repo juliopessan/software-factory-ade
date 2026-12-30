@@ -69,7 +69,7 @@ FORBIDDEN_WRITE = (".git",) + STATE_PATHS
 REVIEW_ROLES = ("qa", "security")
 MAX_WAVE = 5
 MAX_ATTEMPTS = 2
-DEFAULT_CONFIG = {"docs_after_qa": False, "wiki_dir": "openwiki",
+DEFAULT_CONFIG = {"docs_after_qa": False, "max_agents_per_card": 12, "wiki_dir": "openwiki",
                   "review_diff_from_branch": False, "base_branch": "origin/main", "id_from_git": False}
 REPO = Path(__file__).resolve().parent.parent  # raiz do repositorio (git)
 DOCS_CHECK = "openwiki-update"
@@ -501,6 +501,72 @@ def effective(card):
                 continue
         d[k] = e
     return d.values()
+
+
+# ------------------------------------------------------- orcamento por card
+def new_budget():
+    limit = config()["max_agents_per_card"]
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise FactoryError("factory/config.json: max_agents_per_card deve ser um inteiro a partir de 1")
+    return {"limit": limit, "agents": [], "added": []}
+
+
+def budget_view(card):
+    """{limit, used, inferred}; None em card anterior a regra (nao medido e sem trava)."""
+    b = card.get("budget")
+    if not b:
+        return None
+    return {"limit": b["limit"], "used": len(b["agents"]), "inferred": sum(bool(x.get("inferred")) for x in b["agents"])}
+
+
+def at_budget_limit(card):
+    b = budget_view(card)
+    return bool(b) and b["used"] >= b["limit"]
+
+
+def budget_step(card):
+    return f"python3 factory/factory.py budget {card['id']} --add 4 --by <pessoa> --reason \"<resposta dela>\""
+
+
+def budget_gate(card):
+    if at_budget_limit(card):
+        b = budget_view(card)
+        raise FactoryError(f"orcamento do {card['id']} no limite: {b['used']} de {b['limit']} agentes. Nada novo comeca ate "
+                           f"uma pessoa liberar mais: {budget_step(card)}")
+
+
+def count_dispatch(role, text, dispatch_id=None):
+    """Conta, ANTES de comecar, o agente acionado para o card citado em `text`; no limite, recusa.
+    Quem chama segura o `locked()`. `dispatch_id` repetido (hooks em dobro) conta uma vez."""
+    ids = sorted(set(CARD_ID_RE.findall(text)))
+    if role not in ROLES:
+        ids = [i for i in ids if card_path(i).exists()]  # agente de fora da Factory pode citar card de outro quadro
+        if not ids:
+            return
+    if len(ids) != 1:
+        raise FactoryError(f"o pedido ao agente {role} deve citar exatamente um card (FF-NNN); cita "
+                           f"{', '.join(ids) or 'nenhum'}. Descreva os outros sem o id")
+    card = load(ids[0])
+    if not card.get("budget") or (dispatch_id and any(x.get("id") == dispatch_id for x in card["budget"]["agents"])):
+        return
+    budget_gate(card)
+    card["budget"]["agents"].append({"role": role, "ts": now(), "id": dispatch_id})
+    save(card)
+    b = budget_view(card)
+    trail(card["id"], "factory", "dispatched", f"{role}: agente {b['used']} de {b['limit']}")
+
+
+def settle_report(card, role):
+    """Liga o relatorio a um acionamento contado do mesmo papel; sem nenhum em aberto, conta um inferido."""
+    if not card.get("budget"):
+        return False
+    agents = card["budget"]["agents"]
+    mine = next((x for x in agents if x["role"] == role and not x.get("reported")), None)
+    if mine:
+        mine["reported"] = True
+        return False
+    agents.append({"role": role, "ts": now(), "inferred": True, "reported": True})
+    return True
 
 
 # ------------------------------------------------------- prova por criterio
@@ -1719,7 +1785,11 @@ def ingest(card_id, report, actor=None, diff=None):
                 o["closed"] = True
         c["objections"].extend(dict(o, at=len(c["evidence"]), ts=now()) for o in objections)
     c["evidence"].extend(rows)
+    inferred = settle_report(c, role)
     save(c)
+    if inferred:
+        b = budget_view(c)
+        trail(card_id, "factory", "dispatch_inferred", f"{role}: agente {b['used']} de {b['limit']}")
     for r in rows:
         trail(card_id, actor, "evidence", f"{r['check']}={r['status']}/{r['kind']}")
     for f in report.get("findings", []):
@@ -1751,7 +1821,8 @@ def cmd_open(a):
             "criteria": criteria, "column": "backlog", "slices": [],
             "gates": {g: "pending" for g in GATES}, "evidence": [], "attempts": 0,
             "delivery": [], "outcome": None, "blocked_reason": None, "created": now(),
-            "issues": sorted({n for n in (a.issue or []) if n > 0}), "followups": [], "proof_rule": 1}
+            "issues": sorted({n for n in (a.issue or []) if n > 0}), "followups": [], "proof_rule": 1,
+            "budget": new_budget()}
     save(card)
     trail(card["id"], a.actor, "opened", title)
     print(card["id"])
@@ -1992,6 +2063,7 @@ def cmd_replan(a):
     # inclusive sem FAIL registrado (a falha pode so nao ter virado evidencia)
     if src == "qa" and c.get("attempts", 0) > MAX_ATTEMPTS:
         raise FactoryError(f"limite de retentativas ja excedido: em qa use rework: {rework_step(c, 'limite excedido')}")
+    budget_gate(c)
     c["column"] = "ready"
     c["gates"]["implementation"] = "pending"
     c.setdefault("replans", []).append({"from": src, "reason": a.reason.strip(), "slices": c["slices"], "ts": now()})
@@ -2180,11 +2252,32 @@ def cmd_rework(a):
     if c["attempts"] > MAX_ATTEMPTS:
         print(block(c, a.actor, f"limite de {MAX_ATTEMPTS} retentativas excedido: {a.reason}"))
         return
+    budget_gate(c)
     c["column"] = "build"
     new_round(c)
     save(c)
     trail(a.id, a.actor, "rework", f"tentativa {c['attempts']}/{MAX_ATTEMPTS}: {a.reason}")
     print(f"build (tentativa {c['attempts']}/{MAX_ATTEMPTS})")
+
+
+def cmd_budget(a):
+    if a.actor != "chief-of-staff":
+        raise FactoryError("somente o chief-of-staff registra a liberacao de orcamento")
+    c = load(a.id)
+    if not c.get("budget"):
+        raise FactoryError("card anterior a regra de orcamento: nao tem limite")
+    if c["column"] == "done":
+        raise FactoryError("card concluido nao recebe mais agentes")
+    if not is_human(a.by) or not a.reason.strip():
+        raise FactoryError("liberar mais agentes exige pessoa identificada (--by) e --reason com a resposta dela")
+    if a.add < 1:
+        raise FactoryError("--add exige um numero a partir de 1")
+    c["budget"]["limit"] += a.add
+    c["budget"]["added"].append({"add": a.add, "by": a.by, "reason": a.reason.strip(), "ts": now()})
+    save(c)
+    b = budget_view(c)
+    trail(c["id"], a.by, "budget_added", f"+{a.add}, limite {b['limit']}: {a.reason.strip()}")
+    print(f"{b['used']} de {b['limit']} agentes")
 
 
 def cmd_delivery(a):
@@ -2216,6 +2309,8 @@ def cmd_move(a):
     allowed = {("ready", "build"), ("build", "qa"), ("qa", "review"), ("review", "done")}
     if (src, dst) not in allowed:
         raise FactoryError(f"transicao {src}->{dst} nao permitida (use triage/gate/plan/rework)")
+    if dst in ("build", "qa"):
+        budget_gate(c)
     if dst == "build":
         if c["gates"]["implementation"] != "approved":
             raise FactoryError("build exige gate implementation aprovado")
@@ -2348,7 +2443,7 @@ def compute_wave():
     chosen = []
     used = [p for _, _, p in busy_paths()]
     for c in cards:
-        if c["column"] != "ready" or c["gates"]["implementation"] != "approved":
+        if c["column"] != "ready" or c["gates"]["implementation"] != "approved" or at_budget_limit(c):
             continue
         paths = [p for s in c["slices"] if s["owner"] != "docs" for p in s["paths"]]
         if not paths or any(overlaps(p, u) for p in paths for u in used):
@@ -2368,7 +2463,8 @@ def cmd_wave(a):
 
 def board_data():
     cards = all_cards()
-    return {col: [{"id": c["id"], "title": c["title"], "gates": c["gates"], "attempts": c.get("attempts", 0)}
+    return {col: [{"id": c["id"], "title": c["title"], "gates": c["gates"], "attempts": c.get("attempts", 0),
+                   "budget": budget_view(c)}
                   for c in cards if c["column"] == col] for col in COLUMNS}
 
 
@@ -2394,26 +2490,70 @@ def cmd_verify_trail(a):
         raise FactoryError("trilha adulterada")
 
 
-def dispatch_stats():
+def dispatch_events():
     ev = []
     if DISPATCH.exists():
-        for l in DISPATCH.read_text(encoding="utf-8").splitlines():
+        for l in DISPATCH.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
-                ev.append(json.loads(l))
+                e = json.loads(l)
             except json.JSONDecodeError:
                 continue
+            if isinstance(e, dict):
+                ev.append(e)
+    return ev
+
+
+def observed(card_id):
+    """Tempo e tokens dos agentes do card, do dispatch.jsonl. So o que foi visto: None e nao medido.
+    O transcript e cumulativo: de cada agente vale o ultimo registro, nunca a soma."""
+    last = {e["agent_id"]: e for e in dispatch_events()
+            if e.get("event") == "stop" and e.get("card") == card_id and e.get("agent_id")}
+    seconds = [e["seconds"] for e in last.values() if e.get("seconds") is not None]
+    tokens = [e["tokens"] for e in last.values() if e.get("tokens")]
+    return {"agents": len(tokens), "seconds": round(sum(seconds)) if seconds else None,
+            "tokens": {k: sum(t[k] for t in tokens) for k in ("input", "cache_read", "cache_write")} if tokens else None}
+
+
+def budget_report(card):
+    b = budget_view(card)
+    if b:
+        by = {}
+        for x in card["budget"]["agents"]:
+            by[x["role"]] = by.get(x["role"], 0) + 1
+        note = f" ({b['inferred']} inferido(s) pelo relatorio, sem registro do acionamento)" if b["inferred"] else ""
+        lines = [f"- Agentes: {b['used']} de {b['limit']}{note}"]
+        lines += [f"  - {role}: {n}" for role, n in sorted(by.items())]
+        lines += [f"- Liberacao: +{x['add']} por {x['by']}: {x['reason']}" for x in card["budget"]["added"]]
+    else:
+        lines = ["- Agentes: nao medido (card anterior a regra de orcamento)"]
+    seen = observed(card["id"])
+    t = seen["tokens"]
+    lines += [f"- Rodadas de correcao: {card.get('attempts', 0)}; planos refeitos: {len(card.get('replans', []))}",
+              "- Tempo somado dos agentes: " + ("nao medido" if seen["seconds"] is None else f"{seen['seconds']} s"),
+              "- Tokens: " + (f"no minimo entrada {t['input']}, leitura de cache {t['cache_read']}, escrita de cache "
+                              f"{t['cache_write']} ({seen['agents']} agente(s) com registro; saida nao medida)"
+                              if t else "nao medido"),
+              "- O consumo do proprio orquestrador nao entra nesta conta"]
+    return lines
+
+
+def dispatch_stats():
+    ev = dispatch_events()
     live, peak, starts, durs, by = 0, 0, {}, [], {}
     for e in sorted(ev, key=lambda x: x.get("ts", "")):
+        aid = e.get("agent_id")
         if e.get("event") == "start":
+            if aid in starts:  # hooks em dobro registram o mesmo agente duas vezes
+                continue
             live += 1
             peak = max(peak, live)
-            aid = e.get("agent_id")
             if aid:
                 starts[aid] = e["ts"]
             by[e.get("agent_type", "?")] = by.get(e.get("agent_type", "?"), 0) + 1
         elif e.get("event") == "stop":
+            if aid and aid not in starts:
+                continue
             live = max(0, live - 1)
-            aid = e.get("agent_id")
             s = starts.pop(aid, None) if aid else None
             if s:
                 durs.append((datetime.fromisoformat(e["ts"]) - datetime.fromisoformat(s)).total_seconds())
@@ -2452,6 +2592,7 @@ def cmd_report(a):
     old = [e for e in c["evidence"] if e not in current]
     if old:
         L += ["", "## Historico substituido (nao vale como evidencia atual)", *[line(e) for e in old]]
+    L += ["", "## Orcamento", *budget_report(c)]
     deliveries = [f'- {d["kind"]}: {d["url"]}' for d in c["delivery"]] or ["- (nenhuma)"]
     L += ["", "## Gates", *[f"- {g}: {s}" for g, s in c["gates"].items()], "", "## Entrega",
           *deliveries, "", "## Issues", *([f"- #{n}" for n in c.get("issues", [])] or ["- (nenhuma)"]),
@@ -2478,6 +2619,8 @@ def next_step(c):
         if c.get("outcome") == "aceito":
             return "Ciclo concluido com evidencia de execucao observada."
         return "Operador do repositorio roda build e suite do produto (NOT_RUN) e faz o merge manual."
+    if c["column"] != "review" and at_budget_limit(c):
+        return f"Orcamento no limite. Liberar mais agentes (decisao de pessoa): {budget_step(c)}"
     return "Avancar o ciclo ate o proximo gate."
 
 
@@ -2514,6 +2657,8 @@ def build_parser():
     add("wiki-clean", cmd_wiki_clean, idarg)
     add("scope-check", cmd_scope_check, idarg, (("--owner",), {}), (("--not-owner",), {}), (("paths",), {"nargs": "+"}))
     add("rework", cmd_rework, idarg, (("--reason",), {"required": True}))
+    add("budget", cmd_budget, idarg, (("--add",), {"type": int, "required": True}), (("--by",), {"required": True}),
+        (("--reason",), {"required": True}))
     add("delivery", cmd_delivery, idarg, (("--kind",), {"required": True}), (("--url",), {"required": True}))
     add("move", cmd_move, idarg, (("column",), {}))
     add("wave", cmd_wave, (("--json",), {"action": "store_true"}))

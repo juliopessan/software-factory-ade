@@ -108,6 +108,14 @@ it.effect("translates the card file into the board shape", () =>
             { text: "second", status: "open" },
           ],
           attempts: 2,
+          budget: {
+            limit: 12,
+            agents: [
+              { role: "builder", ts: "2026-01-01T00:00:00+00:00", id: "t1", reported: true },
+              { role: "qa", ts: "2026-01-01T00:00:00+00:00", inferred: true, reported: true },
+            ],
+            added: [],
+          },
           blocked_reason: "why",
           outcome: null,
           created: "2026-01-01T00:00:00+00:00",
@@ -138,10 +146,12 @@ it.effect("translates the card file into the board shape", () =>
           { n: 2, text: "second", status: "open" },
         ],
         attempts: 2,
+        budget: { limit: 12, used: 2, inferred: 1 },
         blockedReason: "why",
         outcome: null,
         createdAt: "2026-01-01T00:00:00+00:00",
       });
+      assert.isNull(board.cards[1]!.budget);
       assert.deepEqual(board.unreadable, []);
       assert.equal(board.omitted, 0);
     }),

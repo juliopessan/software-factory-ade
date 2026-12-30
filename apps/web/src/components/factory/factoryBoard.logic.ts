@@ -67,6 +67,15 @@ export type AttentionItem =
       prompt: string | null;
     }
   | {
+      kind: "budget";
+      key: string;
+      cardId: string;
+      title: string;
+      used: number;
+      limit: number;
+      prompt: string | null;
+    }
+  | {
       kind: "followup";
       key: string;
       cardId: string;
@@ -116,9 +125,19 @@ function pullRequestDelivery(card: FactoryCard) {
   );
 }
 
+export function budgetLabel(budget: FactoryCard["budget"]): string {
+  if (!budget) return "agentes: não medido";
+  const inferred = budget.inferred > 0 ? ` (${budget.inferred} sem registro)` : "";
+  return `agentes ${budget.used} de ${budget.limit}${inferred}`;
+}
+
+// Same columns as `next_step` in factory.py: a card in review needs no new agent.
+const NEEDS_NO_AGENT = new Set<FactoryCard["column"]>(["review", "blocked", "done"]);
+
 export function buildAttention(board: FactoryReadyBoard): AttentionItem[] {
   const merges: AttentionItem[] = [];
   const blocked: AttentionItem[] = [];
+  const budgets: AttentionItem[] = [];
   const followups: AttentionItem[] = [];
   for (const card of board.cards) {
     const base = { cardId: card.id, title: card.title };
@@ -144,6 +163,18 @@ export function buildAttention(board: FactoryReadyBoard): AttentionItem[] {
           : null,
       });
     }
+    if (card.budget && card.budget.used >= card.budget.limit && !NEEDS_NO_AGENT.has(card.column)) {
+      budgets.push({
+        ...base,
+        kind: "budget",
+        key: `budget:${card.id}`,
+        used: card.budget.used,
+        limit: card.budget.limit,
+        prompt: CARD_ID.test(card.id)
+          ? `Libero mais 4 agentes para o card ${card.id} da Factory, que chegou ao limite de ${card.budget.limit}.`
+          : null,
+      });
+    }
     for (const followup of card.followups) {
       if (followup.status !== "open") continue;
       followups.push({
@@ -161,7 +192,7 @@ export function buildAttention(board: FactoryReadyBoard): AttentionItem[] {
     fileName: file.fileName,
     message: UNREADABLE_MESSAGES[file.reason],
   }));
-  return [...merges, ...blocked, ...followups, ...unreadable];
+  return [...merges, ...blocked, ...budgets, ...followups, ...unreadable];
 }
 
 /** A stale PASS proves nothing now: it reads as NOT_RUN, except in history, which keeps the record. */

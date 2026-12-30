@@ -188,7 +188,7 @@ class TestHooksFailClosed(HookCase):
     def test_5b_settings_turn_any_guard_crash_into_a_block(self):
         s = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
         cmds = [h["command"] for ev in ("UserPromptSubmit", "PreToolUse") for m in s[ev] for h in m["hooks"]]
-        self.assertEqual(len(cmds), 3)
+        self.assertEqual(len(cmds), 4)
         for c in cmds:
             self.assertTrue(c.endswith("|| exit 2"), c)
 

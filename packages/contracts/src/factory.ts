@@ -66,6 +66,10 @@ export const FactoryCard = Schema.Struct({
   deliveries: Schema.Array(FactoryDelivery),
   followups: Schema.Array(FactoryFollowup),
   attempts: Schema.Int,
+  /** Agents started for the card. Null when the card predates the rule; absent from an older server. */
+  budget: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ limit: Schema.Int, used: Schema.Int, inferred: Schema.Int })),
+  ),
   blockedReason: Schema.NullOr(Schema.String),
   outcome: Schema.NullOr(Schema.String),
   createdAt: Schema.String,

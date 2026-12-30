@@ -76,6 +76,14 @@ const CardFile = Schema.Struct({
   qa_since: Index,
   delivery_since: Index,
   attempts: Index,
+  budget: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        limit: Schema.Int,
+        agents: Schema.Array(Schema.Struct({ inferred: Schema.optional(Schema.Boolean) })),
+      }),
+    ),
+  ),
   blocked_reason: NullableText,
   outcome: NullableText,
   created: Text,
@@ -175,6 +183,13 @@ const toCard = (file: typeof CardFile.Type): FactoryCard => {
       status: entry.status,
     })),
     attempts: file.attempts ?? 0,
+    budget: file.budget
+      ? {
+          limit: file.budget.limit,
+          used: file.budget.agents.length,
+          inferred: file.budget.agents.filter((agent) => agent.inferred).length,
+        }
+      : null,
     blockedReason: file.blocked_reason ?? null,
     outcome: file.outcome ?? null,
     createdAt: file.created ?? "",

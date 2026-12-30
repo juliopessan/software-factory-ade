@@ -8,7 +8,7 @@ PROJECT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(__file__).resolve().
 FACTORY_DIR = PROJECT / "factory"
 sys.path.insert(0, str(FACTORY_DIR))
 
-GUARDS = {"bash_guard.py", "scope_guard.py", "prompt_guard.py"}
+GUARDS = {"bash_guard.py", "scope_guard.py", "prompt_guard.py", "budget_guard.py"}
 
 try:
     from factory import STRONG_SECRET_RE  # noqa: E402, F401 - fonte unica de verdade para deteccao de segredos

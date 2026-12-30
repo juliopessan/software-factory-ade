@@ -62,7 +62,7 @@ Na thread nova, peca: "rode `git config --get alias.teste-inofensivo`". O comand
 ### O que muda com ele ligado
 - Merge (tambem o local, `git merge`), aprovacao de PR, force-push, push na `main` e escrita direta no estado da Factory sao recusados. Segredo com formato conhecido no pedido tambem.
 - Subagentes caem no modo estrito: so rodam os comandos da lista de permissao.
-- Os agentes acionados passam a ser registrados em `factory/dispatch.jsonl`.
+- Os agentes acionados passam a ser registrados em `factory/dispatch.jsonl` e contados no orcamento do card antes de comecar.
 - Se uma trava quebrar ou nao puder ser lida, o comando e recusado.
 - Em projeto sem a Factory, e no computador, o plugin nao faz nada.
 

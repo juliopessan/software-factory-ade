@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { factoryCard } from "./factoryBoard.fixtures";
 import {
+  budgetLabel,
   buildAttention,
   columnMoves,
   evidenceView,
@@ -68,6 +69,30 @@ describe("buildAttention", () => {
     });
   });
 
+  it("lists an unfinished card whose budget ran out, after blocked cards", () => {
+    const full = { limit: 12, used: 12, inferred: 0 };
+    const items = buildAttention({
+      state: "ready",
+      cards: [
+        factoryCard({ id: "FF-001", column: "build", budget: full }),
+        factoryCard({ id: "FF-002", column: "qa", budget: { ...full, used: 11 } }),
+        factoryCard({ id: "FF-003", column: "review", budget: full }),
+        factoryCard({ id: "FF-004", column: "done", budget: full }),
+        factoryCard({ id: "FF-005", column: "blocked", budget: full }),
+        factoryCard({ id: "FF-006", column: "qa", budget: null }),
+      ],
+      unreadable: [],
+      omitted: 0,
+    });
+
+    expect(items.map((item) => item.key)).toEqual(["blocked:FF-005", "budget:FF-001"]);
+    expect(items[1]).toMatchObject({
+      used: 12,
+      limit: 12,
+      prompt: expect.stringMatching(/Libero mais 4 .*FF-001/),
+    });
+  });
+
   it("leaves out everything that does not wait on the person", () => {
     const items = buildAttention({
       state: "ready",
@@ -105,6 +130,13 @@ describe("buildAttention", () => {
       expect(items).toMatchObject([{ prompt: null }, { command: null }]);
     },
   );
+});
+
+it("says how much of the budget is spent, and never shows an unmeasured card as zero", () => {
+  expect(budgetLabel({ limit: 12, used: 7, inferred: 0 })).toBe("agentes 7 de 12");
+  expect(budgetLabel({ limit: 12, used: 7, inferred: 2 })).toBe("agentes 7 de 12 (2 sem registro)");
+  expect(budgetLabel(null)).toBe("agentes: não medido");
+  expect(budgetLabel(undefined)).toBe("agentes: não medido");
 });
 
 it("reads a stale PASS as NOT_RUN outside history and keeps a stale FAIL", () => {
