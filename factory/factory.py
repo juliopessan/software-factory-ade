@@ -35,6 +35,9 @@ try:
 except ImportError:  # macOS/Linux
     msvcrt = None
 
+import ci_identify
+import ci_results
+
 ROOT = Path(os.environ.get("FACTORY_HOME") or Path(__file__).resolve().parent)
 CARDS = ROOT / "cards"
 SPECS = ROOT / "specs"
@@ -74,8 +77,15 @@ DOCS_CHECK = "openwiki-update"
 WIKI_DOCS = ("CLAUDE.md", "AGENTS.md")
 WIKI_WORKFLOW = ".github/workflows/openwiki-update.yml"
 WIKI_BLOCK_RE = re.compile(rb"(\r?\n)?<!-- OPENWIKI:START -->.*?<!-- OPENWIKI:END -->(\r?\n)?", re.S)
+CI_WORKFLOW = ".github/workflows/ci.yml"  # unico workflow cujo resultado prova criterio
+CI_RESULT_JOBS = ("factory-tests", "product-tests")  # publicam o resultado de cada teste (ci_results)
+# criterio que se prova lendo; todo o resto e comportamento e so vale executado
+READ_SCOPES = ("escopo", "documento", "configuracao")
+READ_CRITERION_RE = re.compile(r"\[leitura:(" + "|".join(READ_SCOPES) + r")\]\s*\S")
 CI_CHECK = "ci-pr"  # todos os checks obrigatorios do PR com success (vale tambem em card so de docs)
 PR_KINDS = ("pr", "draft-pr")
+RUN_URL_RE = re.compile(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})"
+                        r"/actions/runs/([1-9][0-9]{0,19})(?:/(?:job|attempts)/[0-9]+)?/?")
 PR_URL_RE = re.compile(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})"
                        r"/pull/([1-9][0-9]{0,9})/?")
 # o userinfo do https (token de runner) e casado fora dos grupos: descartado, nunca sai daqui
@@ -493,6 +503,119 @@ def effective(card):
     return d.values()
 
 
+# ------------------------------------------------------- prova por criterio
+def criteria_of(card):
+    """{'c1': tipo, ...} na ordem do card; tipo e 'execucao' ou um de READ_SCOPES. Vazio em card anterior a regra."""
+    if not card.get("proof_rule"):
+        return {}
+    out = {}
+    for n, text in enumerate(card["criteria"], 1):
+        if text.strip():
+            m = READ_CRITERION_RE.match(text.strip())
+            out[f"c{n}"] = m[1] if m else "execucao"
+    return out
+
+
+def check_criteria_types(criteria):
+    """Recusa marcador de leitura fora dos casos aceitos, em vez de trata-lo como texto do criterio."""
+    for text in criteria:
+        if re.match(r"\s*\[\s*leitura\b", text, re.I) and not READ_CRITERION_RE.match(text.strip()):
+            raise FactoryError(f"tipo de criterio invalido: so {', '.join(f'[leitura:{s}] <texto>' for s in READ_SCOPES)}; "
+                               "sem marcador, o criterio e de execucao")
+
+
+def criterion_of(card, check, declared=None):
+    """Criterio a que a checagem se refere: o declarado ou o do nome (`c2-...`); None se nenhum."""
+    known = criteria_of(card)
+    if declared:
+        if declared not in known:
+            raise FactoryError(f"criterio inexistente no card: {declared!r} (use {', '.join(known) or 'nenhum'})")
+        return declared
+    m = re.match(r"(c[1-9][0-9]*)(?:-|$)", check_key(check))
+    return m[1] if m and m[1] in known else None
+
+
+def criterion_row(card, crit):
+    """Ultimo registro do criterio na rodada atual."""
+    return next((e for e in reversed(card["evidence"][round_start(card):]) if e.get("criterion") == crit), None)
+
+
+def open_objections(card, crit):
+    """Excecoes ao criterio apontadas nesta rodada e nao retiradas por um relatorio novo do mesmo papel."""
+    return [o for o in card.get("objections", [])
+            if o["criterion"] == crit and not o.get("closed") and o["at"] >= round_start(card)]
+
+
+def criterion_state(card, crit):
+    """(resolvido, situacao) para a ida a review e para o relatorio."""
+    e = criterion_row(card, crit)
+    if not e:
+        return False, "sem registro nesta rodada"
+    if e.get("waived_by"):
+        return True, f"dispensado por {e['waived_by']}"
+    if e["status"] == "PASS" and (e.get("proof") or criteria_of(card)[crit] != "execucao"):
+        return True, {"ci": "provado no CI", "person": f"confirmado por {e.get('confirmed_by')}"}.get(
+            e.get("proof"), "conferido por leitura")
+    return False, e["note"] or e["status"]
+
+
+def bind_criteria(card, report, rows):
+    """Liga as linhas do relatorio aos criterios. Em criterio de execucao o agente so indica os testes:
+    quem da PASS e o `prove`. Devolve (linhas, excecoes apontadas)."""
+    if not criteria_of(card):
+        return rows, []
+    role, bound, seen = report["role"], [], set()
+    for ch, row in zip(report.get("checks", []), rows):
+        crit = criterion_of(card, ch["check"], ch.get("criterion")) if role == "qa" else None
+        if role != "qa" and (ch.get("criterion") or criterion_of(card, ch["check"])):
+            raise FactoryError("so o qa registra checagem de criterio; os outros papeis usam `findings` com `criterion`")
+        if not crit:
+            if ch.get("tests"):
+                raise FactoryError(f"{ch['check']}: `tests` so vale em checagem de criterio")
+            if role == "qa" and row["status"] == "PASS" and row["kind"] == "read":
+                row = dict(row, status="NOT_RUN", note=(row["note"] + " [leitura so prova criterio de leitura]").strip())
+            bound.append(row)
+            continue
+        if crit in seen:
+            raise FactoryError(f"criterio {crit} repetido no relatorio")
+        seen.add(crit)
+        kind, tests = criteria_of(card)[crit], ch.get("tests") or []
+        row = dict(row, check=crit, criterion=crit)
+        if kind == "execucao":
+            row["tests"] = tests
+            if row["status"] == "PASS":
+                row.update(status="NOT_RUN", note=(row["note"] + " [lido, nao executado: falta o prove]").strip())
+        elif tests:
+            raise FactoryError(f"{crit} e de leitura: nao cita testes")
+        elif row["status"] == "PASS":
+            sha = card.get("qa_sha") or ""
+            if row["kind"] != "read" or not any(sha.startswith(x) for x in re.findall(r"\b[0-9a-f]{7,40}\b", row["ref"])):
+                raise FactoryError(f"{crit}: PASS por leitura exige kind=read e, em ref, o commit visto pelo QA ({sha[:12]})")
+        bound.append(row)
+    objections = [{"criterion": criterion_of(card, "", f["criterion"]), "by": role, "text": f.get("text", "")}
+                  for f in report.get("findings", []) if f.get("criterion")]
+    for crit in dict.fromkeys(o["criterion"] for o in objections):
+        text = "excecao: " + "; ".join(o["text"] for o in objections if o["criterion"] == crit)
+        mine = next((n for n, x in enumerate(bound) if x.get("criterion") == crit), None)
+        if mine is not None:
+            if bound[mine]["status"] == "PASS":
+                bound[mine] = dict(bound[mine], status="NOT_RUN", note=text)
+        elif (criterion_row(card, crit) or {}).get("status") == "PASS":  # prova anterior deixa de valer
+            bound.append(dict(make_evidence(crit, "NOT_RUN", text, actor=role), criterion=crit))
+    return bound, objections
+
+
+def proof_gate(card):
+    """Review exige cada criterio provado, conferido por leitura (se for desse tipo) ou dispensado por pessoa."""
+    states = {c: criterion_state(card, c) for c in criteria_of(card)}
+    missing = [f"{c}: {why}" for c, (ok, why) in states.items() if not ok]
+    if missing:
+        raise FactoryError("criterio sem prova nao vai para review:\n  " + "\n  ".join(missing) +
+                           f"\nTestes citados e CI terminado: python3 factory/factory.py prove {card['id']} --run <URL da "
+                           f"execucao>. Falta teste: {rework_step(card, 'criterio sem teste')}. Nao da para testar no CI: a "
+                           "pessoa confirma a gravacao ou dispensa (prove --criterion <cN> --by <pessoa>)")
+
+
 def review_check(card, name):
     """Evidencia vigente de `name` registrada em review nesta rodada, ou seja, sobre o push final; None se nao houver."""
     fresh = card["evidence"][round_start(card):]
@@ -550,7 +673,7 @@ def _gh_error(stderr, size):
     return mask_secrets(stderr.decode("utf-8", "replace").strip())[:size]
 
 
-def _rest_get(gh, path):
+def _rest_bytes(gh, path):
     """Um GET em github.com pela REST, sem shell."""
     try:
         r = subprocess.run([gh, "api", "--hostname", "github.com", "--method", "GET", path],
@@ -559,8 +682,12 @@ def _rest_get(gh, path):
         raise FactoryError(f"sem resposta ({type(e).__name__})")
     if r.returncode:
         raise FactoryError(f"codigo {r.returncode}: {_gh_error(r.stderr, 100)}")
+    return r.stdout
+
+
+def _rest_get(gh, path):
     try:
-        return json.loads(r.stdout.decode("utf-8"))
+        return json.loads(_rest_bytes(gh, path).decode("utf-8"))
     except ValueError:
         raise FactoryError("resposta ilegivel")
 
@@ -624,6 +751,44 @@ def pr_on_github(url):
     except ValueError:
         raise FactoryError("resposta do gh ilegivel (esperado um objeto JSON)")
     return data
+
+
+def ci_tests(url, sha):
+    """Resultado de cada teste da execucao `url` do CI deste repositorio no commit `sha`. Na duvida, recusa."""
+    m = RUN_URL_RE.fullmatch(url or "")
+    if not m or m[2] in (".", ".."):
+        raise FactoryError("--run exige a URL https://github.com/<dono>/<repo>/actions/runs/<n>")
+    repo = origin_repo()
+    if f"{m[1]}/{m[2]}".casefold() != repo.casefold():
+        raise FactoryError(f"a execucao nao e do repositorio do origin ({repo})")
+    gh = shutil.which("gh")
+    if not gh:
+        raise FactoryError("gh ausente: sem consultar o GitHub nao ha como provar a execucao")
+    path = f"repos/{repo}/actions/runs/{m[3]}"
+    try:
+        run = _rest_get(gh, path)
+        if _typed(run["path"], str).split("@")[0] != CI_WORKFLOW:
+            raise FactoryError(f"a execucao nao e do workflow {CI_WORKFLOW}")
+        if _typed(run["head_repository"]["id"], int) != _typed(run["repository"]["id"], int):
+            raise FactoryError("a execucao e de um fork")
+        if _typed(run["head_sha"], str) != sha:
+            raise FactoryError(f"a execucao e do commit {run['head_sha'][:12]}, e o QA viu {sha[:12]}")
+        if run["status"] != "completed":
+            raise FactoryError("o CI ainda nao terminou: espere e repita")
+        if run["conclusion"] not in ("success", "failure"):
+            raise FactoryError(f"execucao sem resultado que valha (conclusion={run['conclusion']})")
+        tests, found = [], False
+        # sem `filter`, a API devolve so a ultima tentativa de cada job
+        for job in _typed(_rest_get(gh, path + "/jobs?per_page=100")["jobs"], list):
+            if job["name"] in CI_RESULT_JOBS and job["conclusion"] in ("success", "failure"):
+                log = _rest_bytes(gh, f"repos/{repo}/actions/jobs/{_typed(job['id'], int)}/logs")
+                tests += ci_results.read_log(log.decode("utf-8", "replace"))
+                found = True
+        if not found:
+            raise FactoryError("a execucao nao publicou o resultado dos testes")
+        return tests
+    except (KeyError, TypeError, ValueError) as e:
+        raise FactoryError(f"resposta do GitHub com formato inesperado ({type(e).__name__}): nada foi gravado")
 
 
 def same_change(sha, oid, merge_oid, number):
@@ -1000,10 +1165,14 @@ def validate_report(card_id, report):
     need(isinstance(checks, list) and all(isinstance(c, dict) for c in checks), "checks deve ser lista de objetos")
     for c in checks:
         need(isinstance(c.get("check"), str) and isinstance(c.get("status"), str), "check/status devem ser texto")
-        need(all(isinstance(c.get(k, ""), str) for k in ("kind", "ref", "note")), "kind/ref/note devem ser texto")
+        need(all(isinstance(c.get(k, ""), str) for k in ("kind", "ref", "note", "criterion")),
+             "kind/ref/note/criterion devem ser texto")
+        tests = c.get("tests", [])
+        need(isinstance(tests, list) and all(isinstance(t, str) and t.strip() for t in tests),
+             "tests deve ser lista de nomes de teste")
     findings = report.get("findings", [])
     need(isinstance(findings, list) and all(isinstance(f, dict) for f in findings), "findings deve ser lista de objetos")
-    need(all(isinstance(f.get(k, ""), str) for f in findings for k in ("severity", "where", "text")),
+    need(all(isinstance(f.get(k, ""), str) for f in findings for k in ("severity", "where", "text", "criterion")),
          "campos de findings devem ser texto")
     reviewed = report.get("files_reviewed")
     need(reviewed is None or (role == "pr-review" and isinstance(reviewed, list)
@@ -1503,6 +1672,7 @@ def ingest(card_id, report, actor=None, diff=None):
         raise FactoryError("docs atua apos o QA: o card deve estar em 'qa' (docs_after_qa)")
     rows = [make_evidence(ch["check"], ch["status"], ch.get("note", ""), ch.get("ref", ""),
                           ch.get("kind", "read"), role) for ch in report.get("checks", [])]
+    rows, objections = bind_criteria(c, report, rows)
     files = report.get("files_changed")
     if role == "docs" and files:  # as paginas que o docs refez: so elas perdoam violacao anterior
         pages = [path_key(p) for p in files if not scope_violations(c, [p], owner="docs")]
@@ -1543,6 +1713,11 @@ def ingest(card_id, report, actor=None, diff=None):
                                                f"git: {len(changed)} arquivo(s) nas fatias"), by=role))
     rows = [dict(r, column=c["column"]) for r in rows]
     # fase 2: tudo valido -> grava
+    if criteria_of(c):
+        for o in c.setdefault("objections", []):
+            if o["by"] == role:  # o relatorio novo do papel substitui o que ele apontou antes
+                o["closed"] = True
+        c["objections"].extend(dict(o, at=len(c["evidence"]), ts=now()) for o in objections)
     c["evidence"].extend(rows)
     save(c)
     for r in rows:
@@ -1571,11 +1746,12 @@ def cmd_open(a):
             return SECRET_REMOVED
         return text
     title, request, criteria = clean(a.title), clean(a.request), [clean(x) for x in a.criterion or []]
+    check_criteria_types(criteria)
     card = {"id": next_id(), "title": title, "request": request, "secret_removed": bool(dirty),
             "criteria": criteria, "column": "backlog", "slices": [],
             "gates": {g: "pending" for g in GATES}, "evidence": [], "attempts": 0,
             "delivery": [], "outcome": None, "blocked_reason": None, "created": now(),
-            "issues": sorted({n for n in (a.issue or []) if n > 0}), "followups": []}
+            "issues": sorted({n for n in (a.issue or []) if n > 0}), "followups": [], "proof_rule": 1}
     save(card)
     trail(card["id"], a.actor, "opened", title)
     print(card["id"])
@@ -1665,6 +1841,7 @@ def rewrite_request(card, a):
                 raise FactoryError(f"--{field} vazio")
             card[field] = value.strip()
     if a.criterion:
+        check_criteria_types(a.criterion)
         card["criteria"] = a.criterion
     left = [k for k in ("title", "request", "criteria") if SECRET_REMOVED in str(card[k])]
     if left:
@@ -1844,6 +2021,11 @@ def cmd_plan(a):
             if any(within(cp, f) for f in FORBIDDEN_WRITE):
                 raise FactoryError(f"fatia aponta para area proibida: {p}")
         slices.append({"owner": owner, "paths": plist})
+    kinds = criteria_of(c)
+    code = [p for s in slices for p in s["paths"] if ci_identify.categorize(canon(p) + "/") in ("product", "factory")]
+    if kinds and code and "execucao" not in kinds.values():
+        raise FactoryError(f"card que muda codigo ({code[0]}) exige ao menos um criterio de execucao (sem marcador de leitura): "
+                           "abra outro card com o criterio certo")
     cfg = config()
     if cfg["docs_after_qa"] and not any(sl["owner"] == "docs" and any(canon(p) == canon(cfg["wiki_dir"]) for p in sl["paths"])
                                          for sl in slices):
@@ -1865,9 +2047,89 @@ def cmd_evidence(a):
     c = load(a.id)
     if a.actor != "chief-of-staff" and is_scope_check(a.check):
         raise FactoryError("escopo-do-* e checagem da Factory: so o chief-of-staff a substitui")
+    if criterion_of(c, a.check):
+        raise FactoryError("checagem de criterio so entra pelo relatorio do qa (ingest) ou pelo prove")
     status = add_evidence(c, a.check, a.status, a.note or "", a.ref or "", a.kind, a.actor)
     save(c)
     print(status)
+
+
+def cmd_prove(a):
+    """Prova dos criterios: pelo CI (--run) ou, um a um, por decisao de pessoa (--criterion com --by)."""
+    if a.actor != "chief-of-staff":
+        raise FactoryError("somente o chief-of-staff roda o prove")
+    c = load(a.id)
+    kinds = criteria_of(c)
+    if not kinds:
+        raise FactoryError("card anterior a regra de prova: siga com o fluxo antigo")
+    if c["column"] != "qa":
+        raise FactoryError(f"prove so vale com o card em 'qa' (esta em '{c['column']}')")
+    if bool(a.run) == bool(a.criterion):
+        raise FactoryError("use --run <URL da execucao do CI> ou --criterion <cN> --by <pessoa> --reason \"...\"")
+    if a.run:
+        if a.by or a.ref or a.waive or a.reason:
+            raise FactoryError("--run nao combina com --by, --ref, --reason ou --waive")
+        rows = prove_by_ci(c, a.run)
+    else:
+        rows = [prove_by_person(c, a)]
+    for row in rows:
+        c["evidence"].append(dict(row, column=c["column"]))
+    save(c)
+    for row in rows:
+        trail(c["id"], row.get("waived_by") or row.get("confirmed_by") or a.actor, "proof",
+              f"{row['check']}={row['status']} {row['note']} {row['ref']}".strip()[:600])
+        print(f"{row['check']}: {row['status']} {row['note']}")
+    if a.waive:
+        trail(c["id"], a.actor, "followup_add", c["followups"][-1]["text"][:200])
+
+
+def prove_by_ci(c, url):
+    pending = {}
+    for crit, kind in criteria_of(c).items():
+        e = criterion_row(c, crit) or {}
+        if kind != "execucao" or e.get("waived_by") or e.get("confirmed_by"):
+            continue
+        source = next((x for x in reversed(c["evidence"][round_start(c):])
+                       if x.get("criterion") == crit and x["by"] == "qa"), None)
+        # FAIL do qa e defeito que ele viu: teste verde nao o desfaz, so rework
+        if source and source["status"] != "FAIL" and source.get("tests"):
+            pending[crit] = source["tests"]
+    if not pending:
+        raise FactoryError("nenhum criterio com testes citados pelo qa nesta rodada: registre antes o relatorio dele")
+    tests, rows = ci_tests(url, c["qa_sha"]), []
+    for crit, wanted in pending.items():
+        status, note = ci_results.judge(wanted, tests)
+        found = open_objections(c, crit)
+        if status == "PASS" and found:
+            status, note = "NOT_RUN", "testes passaram, mas ha excecao: " + "; ".join(o["text"] for o in found)
+        rows.append(dict(make_evidence(crit, status, mask_secrets(note), url, "ci"), criterion=crit, tests=wanted, proof="ci"))
+    return rows
+
+
+def prove_by_person(c, a):
+    crit = criterion_of(c, "", a.criterion)
+    reason = (a.reason or "").strip()
+    if not a.by or not is_human(a.by) or not reason:
+        raise FactoryError("confirmar ou dispensar criterio exige pessoa identificada (--by) e --reason")
+    e = criterion_row(c, crit)
+    if not e:
+        raise FactoryError(f"{crit} ainda nao foi visto pelo qa nesta rodada")
+    if e["status"] == "FAIL":
+        raise FactoryError(f"{crit} falhou: {rework_step(c, 'criterio com FAIL')}")
+    if a.waive:
+        if a.ref:
+            raise FactoryError("--waive nao usa --ref")
+        text = f"Criterio {crit} dispensado por {a.by}: {reason}"
+        c.setdefault("followups", []).append({"text": text, "status": "open", "ts": now()})
+        return dict(make_evidence(crit, "NOT_RUN", f"dispensado por {a.by}: {reason}"), criterion=crit, waived_by=a.by)
+    if criteria_of(c)[crit] != "execucao":
+        raise FactoryError(f"{crit} e de leitura: quem confere e o qa")
+    if not is_url(a.ref):
+        raise FactoryError("confirmar criterio exige --ref com a URL da gravacao")
+    if open_objections(c, crit):
+        raise FactoryError(f"ha excecao apontada em {crit}: corrija por rework ou aceite com --waive")
+    return dict(make_evidence(crit, "PASS", f"gravacao confirmada por {a.by}: {reason}", a.ref, "observed"),
+                criterion=crit, proof="person", confirmed_by=a.by)
 
 
 def cmd_ingest(a):
@@ -1963,6 +2225,7 @@ def cmd_move(a):
         raise FactoryError("review exige evidencia registrada (use evidence/ingest)")
     if dst == "review":
         review_gate(c)
+        proof_gate(c)
         docs_gate(c)
         require_clean_worktree(c["id"], "review")  # pagina do docs sem commit nao entra no PR
         # a versao que esta rodada verificou: a prova de merge compara com ela, nao com a branch de depois
@@ -2181,6 +2444,9 @@ def cmd_report(a):
     def line(e):
         return f'- {e["check"]}: **{e["status"]}** ({e.get("kind", "read")}) {e["note"]} {e["ref"]}'.rstrip()
 
+    if criteria_of(c):
+        L[-2:-1] = ["", "## Prova por criterio",
+                    *[f"- {crit} ({kind}): {criterion_state(c, crit)[1]}" for crit, kind in criteria_of(c).items()], ""]
     current = list(effective(c))
     L += [line(e) for e in current] or ["- (nenhuma)"]
     old = [e for e in c["evidence"] if e not in current]
@@ -2242,6 +2508,8 @@ def build_parser():
     add("link-issue", cmd_link_issue, idarg, (("--issue",), {"type": int, "required": True}))
     add("evidence", cmd_evidence, idarg, (("--check",), {"required": True}), (("--status",), {"required": True}),
         (("--note",), {}), (("--ref",), {}), (("--kind",), {"default": "read"}))
+    add("prove", cmd_prove, idarg, (("--run",), {}), (("--criterion",), {}), (("--by",), {}), (("--ref",), {}),
+        (("--reason",), {}), (("--waive",), {"action": "store_true"}))
     add("ingest", cmd_ingest, idarg, (("--file",), {"default": "-"}), (("--json",), {}), (("--diff",), {}))
     add("wiki-clean", cmd_wiki_clean, idarg)
     add("scope-check", cmd_scope_check, idarg, (("--owner",), {}), (("--not-owner",), {}), (("paths",), {"nargs": "+"}))

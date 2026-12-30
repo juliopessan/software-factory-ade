@@ -33,7 +33,7 @@ CATEGORIES = [
                  "tests/test_redteam", "tests/test_docs_after_qa", "tests/test_openwiki_driver",
                  "tests/test_ci_", "tests/test_workflows", "tests/fake_openwiki",
                  "tests/test_branch_wall", "tests/test_cursor_adapt", "tests/test_ingest_review",
-                 "tests/test_ocr_delegate", "tests/test_prd_padrao", "tests/test_retro",
+                 "tests/test_ocr_delegate", "tests/test_prd_padrao", "tests/test_proof", "tests/test_retro",
                  "tests/test_review_rules", "tests/test_strict_allowlist", "tests/test_team_setup")),
     ("product", ("apps/", "packages/", "infra/", "src/", "tests/test_orders", "tests/test_product_")),
     ("docs", ("docs/", "readme.md")),

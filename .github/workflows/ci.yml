@@ -84,7 +84,8 @@ jobs:
         with:
           python-version: "3.13"
       - name: Travas da fabrica (CLI, hooks, MCP, driver, CI)
-        run: python3 -m unittest discover -s tests -v
+        # publica no log o resultado de cada teste: e o que `factory.py prove` le para provar os criterios do card
+        run: python3 factory/ci_results.py unittest --start tests
 
   product-tests:
     name: product-tests
@@ -132,15 +133,21 @@ jobs:
       - name: apps/web (unitarios)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: apps/web
-        run: vp test run --project unit
+        run: vp test run --project unit --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/web-unit.json"
       - name: apps/web (Chromium)
         if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         working-directory: apps/web
-        run: vp test run --project browser
+        run: vp test run --project browser --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/web-browser.json"
       - name: apps/server (leitura do quadro da Factory)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: apps/server
-        run: vp test run src/factory
+        run: vp test run src/factory --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/server-factory.json"
+      # um resultado por teste, para o `factory.py prove`; passo que nao rodou fica sem resultado, logo sem prova
+      - name: Publicar o resultado dos testes
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 factory/ci_results.py vitest --root .
+          "$RUNNER_TEMP/web-unit.json" "$RUNNER_TEMP/web-browser.json" "$RUNNER_TEMP/server-factory.json"
 
   cross-platform:
     name: cross-platform (${{ matrix.os }})

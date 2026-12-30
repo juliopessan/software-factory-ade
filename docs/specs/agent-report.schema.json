@@ -25,7 +25,9 @@
             "description": "read = lido no codigo/diff; ci = resultado de CI observado (ref em URL); observed = execucao observada (ref em URL); operator = rodado por humano fora da Factory (nunca vira 'aceito')."
           },
           "ref": {"type": "string", "description": "PASS exige ref. kind ci/observed exige URL."},
-          "note": {"type": "string"}
+          "note": {"type": "string"},
+          "criterion": {"type": "string", "pattern": "^c[1-9][0-9]*$", "description": "So o qa: criterio do card a que a checagem se refere (c1 e o primeiro). Dispensavel quando `check` ja e `cN` ou `cN-...`."},
+          "tests": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "So em criterio de execucao: nomes exatos dos testes que o provam, como o CI publica. Python: `tests/test_a.py::Classe.test_x`. Vitest: `<arquivo desde a raiz>::<describe> > <it>`. O PASS vem do `factory.py prove`."}
         }
       }
     },
@@ -38,7 +40,8 @@
         "properties": {
           "severity": {"enum": ["blocker", "high", "medium", "low", "info"]},
           "where": {"type": "string", "description": "arquivo:linha"},
-          "text": {"type": "string"}
+          "text": {"type": "string"},
+          "criterion": {"type": "string", "pattern": "^c[1-9][0-9]*$", "description": "Criterio que o achado contraria. Segura o criterio mesmo com teste verde, ate o mesmo papel reportar de novo sem o achado."}
         }
       }
     },
@@ -49,9 +52,10 @@
   },
   "examples": [
     {
-      "role": "qa", "card": "FF-001", "summary": "Criterio coberto por leitura; nada executado.",
+      "role": "qa", "card": "FF-001", "summary": "Criterio com teste citado; escopo conferido por leitura.",
       "checks": [
-        {"check": "criterio-fim-anterior-inicio-400", "status": "PASS", "kind": "read", "ref": "commit 924339d", "note": "orders.py:47-48 + teste"},
+        {"check": "c1-fim-anterior-inicio-400", "criterion": "c1", "status": "NOT_RUN", "tests": ["tests/test_orders.py::TestPeriodo.test_fim_antes_do_inicio"], "note": "orders.py:47-48; o teste confere o codigo 400"},
+        {"check": "c2-nao-muda-a-api", "criterion": "c2", "status": "PASS", "kind": "read", "ref": "commit 924339d", "note": "diff so em orders.py"},
         {"check": "product-tests", "status": "NOT_RUN", "note": "Factory nao executa suite; sem CI"}
       ],
       "findings": [{"severity": "low", "where": "tests/test_orders.py", "text": "entrada vazia sem teste"}],

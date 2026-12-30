@@ -56,7 +56,7 @@ class TestEvidenceRounds(Case):
         cid = self.in_qa()
         self.report(cid, "qa", {"check": "criterio", "status": "FAIL"})
         self.run_cli("rework", cid, "--reason", "x")
-        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "read", "ref": "c2"})
+        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "ci", "ref": "https://github.com/o/r/actions/runs/1"})
         self.run_cli("move", cid, "qa")
         self.checks(cid)
         self.assertEqual(self.status(cid, "criterio"), "FAIL")
@@ -65,7 +65,7 @@ class TestEvidenceRounds(Case):
     def test_fail_fixed_in_qa_does_not_come_back_after_rework(self):
         cid = self.in_qa()
         self.report(cid, "qa", {"check": "criterio", "status": "FAIL"})
-        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "read", "ref": "c2"})
+        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "ci", "ref": "https://github.com/o/r/actions/runs/1"})
         self.run_cli("rework", cid, "--reason", "x")
         self.assertEqual(self.status(cid, "criterio"), "NOT_RUN")
 

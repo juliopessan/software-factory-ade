@@ -74,7 +74,7 @@ class TestRounds(Cycle):
         self.run_cli("move", cid, "qa")
         self.full_pass(cid)
         self.assertEqual(self.run_cli("move", cid, "review"), 1)       # o criterio que falhou nao foi reavaliado
-        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "read", "ref": "c2"})
+        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "ci", "ref": RUN})
         self.assertEqual(self.run_cli("move", cid, "review"), 0)
 
     def test_1c_opened_pr_survives_rework(self):

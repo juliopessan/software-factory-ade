@@ -107,7 +107,8 @@ class TestRealWorkflows(unittest.TestCase):
             self.assertIn(ev, ci)
         for job in ("travas", "factory-tests", "product-tests"):
             self.assertRegex(ci, rf"(?m)^\s+name: {job}$")
-        self.assertIn("python3 -m unittest discover -s tests", ci)
+        self.assertIn("ci_results.py unittest --start tests", ci)
+        self.assertIn("ci_results.py vitest --root .", ci)
         self.assertNotIn("secrets.", ci)                                   # CI de PR nunca usa segredos
         self.assertIn("permissions:\n  contents: read", ci)
 
@@ -150,9 +151,13 @@ class TestRealWorkflows(unittest.TestCase):
             if m:
                 wd = re.search(r"(?m)^        working-directory: (.*)$", step).group(1)
                 suites[(wd, m.group(1))] = re.search(r"(?m)^        if: (.*)$", step).group(1)
-        self.assertEqual(sorted(suites), [("apps/server", "vp test run src/factory"),
-                                          ("apps/web", "vp test run --project browser"),
-                                          ("apps/web", "vp test run --project unit")])
+        # cada suite grava o proprio relatorio; `ci_results.py vitest` junta os tres
+        out = ' --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/{}.json"'.format
+        self.assertEqual(sorted(suites), [("apps/server", "vp test run src/factory" + out("server-factory")),
+                                          ("apps/web", "vp test run --project browser" + out("web-browser")),
+                                          ("apps/web", "vp test run --project unit" + out("web-unit"))])
+        for name in ("server-factory", "web-browser", "web-unit"):
+            self.assertEqual(code.count(f'"$RUNNER_TEMP/{name}.json"'), 2, name)
         for condition in suites.values():       # roda apos falha de outra suite, mas so com o preparo ok
             self.assertRegex(condition, r"^\$\{\{ !cancelled\(\) && steps\.(setup|chromium)\.outcome == 'success' \}\}$")
         for ident in ("setup", "chromium"):
