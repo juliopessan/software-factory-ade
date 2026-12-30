@@ -3,7 +3,7 @@
   "note": "Cada comando publicado em factory.py aparece num passo, e cada passo roda no CLI real. Comando novo sem passo falha o teste.",
   "commands": [
     "open", "triage", "spec", "gate", "plan", "replan", "unblock", "followup", "followups",
-    "link-issue", "evidence", "ingest", "prove", "wiki-clean", "scope-check", "rework", "delivery",
+    "link-issue", "evidence", "ingest", "prove", "wiki-clean", "scope-check", "rework", "budget", "delivery",
     "move", "wave", "board", "show", "verify-trail", "stats", "report"
   ],
   "paths": [
@@ -220,6 +220,23 @@
         {"run": ["rework", "{id}", "--reason", "mudar o codigo"], "expect": {"rc": 0, "column": "build", "gate": {"merge": "pending"}}},
         {"run": ["move", "{id}", "qa"], "expect": {"rc": 0, "column": "qa"}},
         {"run": ["move", "{id}", "review"], "expect": {"rc": 1, "column": "qa"}}
+      ]
+    },
+    {
+      "id": "orcamento-no-limite-para-ate-a-pessoa-liberar",
+      "reach": "no limite de agentes nenhuma etapa nova comeca; o relatorio que falta entra e so uma pessoa libera mais",
+      "steps": [
+        {"config": {"max_agents_per_card": 1}, "run": ["open", "--title", "t", "--request", "r", "--criterion", "c"], "expect": {"rc": 0}},
+        {"run": ["triage", "{id}"], "expect": {"rc": 0}},
+        {"run": ["gate", "{id}", "implementation", "suspend"], "expect": {"rc": 0}},
+        {"run": ["gate", "{id}", "implementation", "approve"], "expect": {"rc": 0}},
+        {"run": ["plan", "{id}", "--slice", "backend:src/api/"], "expect": {"rc": 0}},
+        {"run": ["move", "{id}", "build"], "expect": {"rc": 0, "column": "build"}},
+        {"run": ["ingest", "{id}", "--file", "{report}"], "report": {"role": "builder", "card": "{id}", "checks": [{"check": "escopo", "status": "NOT_RUN"}], "files_changed": ["src/api/orders.py"]}, "expect": {"rc": 0, "column": "build"}},
+        {"run": ["move", "{id}", "qa"], "expect": {"rc": 1, "column": "build"}},
+        {"run": ["budget", "{id}", "--add", "4", "--by", "chief-of-staff", "--reason", "x"], "expect": {"rc": 1, "column": "build"}},
+        {"run": ["budget", "{id}", "--add", "4", "--by", "joana", "--reason", "pode seguir"], "expect": {"rc": 0, "column": "build"}},
+        {"run": ["move", "{id}", "qa"], "expect": {"rc": 0, "column": "qa"}}
       ]
     },
     {

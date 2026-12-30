@@ -2,7 +2,7 @@ import type { FactoryCard } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
-import { evidenceView, httpsUrl, pullRequestUrl } from "./factoryBoard.logic";
+import { budgetLabel, evidenceView, httpsUrl, pullRequestUrl } from "./factoryBoard.logic";
 import { COLUMN_LABELS, EvidenceBadge, GateBadges } from "./factoryBadges";
 
 export function FactoryCardDetail({
@@ -34,7 +34,8 @@ function CardDetailBody({ card }: { card: FactoryCard }) {
           </span>
         </SheetTitle>
         <p className="text-muted-foreground text-sm">
-          {COLUMN_LABELS[card.column]} · tentativas {card.attempts} de 2
+          {COLUMN_LABELS[card.column]} · tentativas {card.attempts} de 2 ·{" "}
+          {budgetLabel(card.budget)}
         </p>
         <GateBadges gates={card.gates} />
       </SheetHeader>

@@ -10,6 +10,7 @@ import { FactoryMascot } from "../chat/FactoryMascot";
 import { Button } from "../ui/button";
 import {
   type AttentionItem,
+  budgetLabel,
   buildAttention,
   columnMoves,
   type FactoryReadyBoard,
@@ -280,6 +281,7 @@ function CardButton({
       <span className="mt-auto truncate text-muted-foreground text-xs">
         tentativas {card.attempts} de 2
       </span>
+      <span className="truncate text-muted-foreground text-xs">{budgetLabel(card.budget)}</span>
       <span className="sr-only">Etapa: {COLUMN_LABELS[card.column]}</span>
     </button>
   );
@@ -306,7 +308,9 @@ function AttentionRow({ item }: { item: AttentionItem }) {
                   : `Aguardando sua revisão, mas o endereço não é de um PR do GitHub: ${item.address}`
                 : item.kind === "blocked"
                   ? `Bloqueado: ${item.reason}`
-                  : `Pendência: ${item.text}`}
+                  : item.kind === "budget"
+                    ? `Limite de agentes atingido (${item.used} de ${item.limit}). Nenhum agente novo começa até você liberar mais.`
+                    : `Pendência: ${item.text}`}
             </p>
           </>
         )}
@@ -321,6 +325,8 @@ function AttentionRow({ item }: { item: AttentionItem }) {
         </Button>
       ) : item.kind === "blocked" && item.prompt ? (
         <CopyButton label="Copiar pedido de desbloqueio" value={item.prompt} />
+      ) : item.kind === "budget" && item.prompt ? (
+        <CopyButton label="Copiar liberação de mais 4" value={item.prompt} />
       ) : item.kind === "followup" && item.command ? (
         <CopyButton label="Copiar comando que fecha" value={item.command} />
       ) : null}

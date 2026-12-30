@@ -29,6 +29,10 @@ def main():
                 lines.append(f"  desbloqueio: {F.unblock_hint(c)}")
             if c.get("attempts"):
                 lines.append(f"- {c['id']} retentativas: {c['attempts']}/{F.MAX_ATTEMPTS}")
+            if c["column"] not in ("done", "blocked", "review") and F.at_budget_limit(c):
+                b = F.budget_view(c)
+                lines.append(f"- {c['id']} NO LIMITE DO ORCAMENTO: {b['used']} de {b['limit']} agentes; so uma pessoa libera mais: "
+                             f"{F.budget_step(c)}")
         if F.config()["docs_after_qa"] and not shutil.which("openwiki"):
             lines.append("- AVISO: docs_after_qa ligado, mas o CLI `openwiki` nao esta no PATH: o agente docs registrara NOT_RUN "
                          "(instale com `npm install -g openwiki`; veja o README)")

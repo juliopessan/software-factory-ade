@@ -57,7 +57,9 @@
       "Bash(python3 factory/ci_identify.py *)",
       "Bash(python3 factory/ci_lint_workflows.py *)"
     ],
-    "ask": [],
+    "ask": [
+      "Bash(python3 factory/factory.py budget *)"
+    ],
     "deny": [
       "Bash(gh pr merge *)",
       "Bash(gh pr review *)",
@@ -129,6 +131,15 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/scope_guard.py\" || exit 2"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/budget_guard.py\" || exit 2"
           }
         ]
       }

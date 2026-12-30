@@ -65,9 +65,9 @@ class TestFullAutonomyUntilMerge(Cycle):
                                 {"tool_name": "Write", "tool_input": {"file_path": str(work / denied)}, "cwd": str(work)}, env)
             self.assertEqual(rc, 2, denied)
 
-    def test_delivery_and_pr_ready_run_before_human_merge_and_no_terminal_ask_remains(self):
+    def test_delivery_and_pr_ready_run_before_human_merge_and_only_budget_asks_in_terminal(self):
         s = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(s["permissions"].get("ask", []), [])
+        self.assertEqual(s["permissions"]["ask"], ["Bash(python3 factory/factory.py budget *)"])
         self.assertIn("Bash(gh pr ready *)", s["permissions"]["allow"])
         self.assertEqual(guard("gh pr ready 63", strict=False), 0)
         self.assertEqual(guard("gh pr ready 63", role="integrations", strict=True), 0)
