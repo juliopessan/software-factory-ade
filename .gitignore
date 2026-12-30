@@ -62,3 +62,4 @@ factory/reports/*.md
 factory/trail.jsonl
 factory/dispatch.jsonl
 factory/.lock
+factory/.guard

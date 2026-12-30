@@ -59,7 +59,7 @@ HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n(.*?)\n[ \t]*\2[ \t]*(
 SENSITIVE_READ_RE = re.compile(r"(^|/)(\.env[^/]*|[^/]*\.pem|[^/]*\.key|id_(rsa|ed25519|ecdsa)[^/]*|\.netrc|\.git-credentials"
                                r"|\.ccr|\.aws|\.ssh|\.npmrc|\.pypirc|credentials(\.json)?"
                                r"|\.docker|\.kube|\.gnupg|\.config/gh|\.git/config|\.credentials(\.json)?)(/|$)", re.I)
-STATE_NAMES = ("cards", "specs", "reports", "trail.jsonl", "dispatch.jsonl", ".lock")
+STATE_NAMES = ("cards", "specs", "reports", "trail.jsonl", "dispatch.jsonl", ".lock", ".guard")
 GH_DENY_GROUPS = {"release", "secret", "variable", "auth", "ssh-key", "gpg-key", "extension", "alias",
                   "codespace", "ruleset", "cache"}
 DESTRUCTIVE = {"rm", "shred", "unlink", "rmdir"}
@@ -1228,6 +1228,11 @@ def main():
     role = agent_type if agent_type in ("pr-review", "integrations", "builder") else "read"
     cwd = Path(inp["cwd"]) if inp.get("cwd") else Path.cwd()
     analyze(cmd, Ctx(cwd, strict=strict, role=role))
+    if "factory.py" in cmd:
+        try:
+            (factory_home() / ".guard").touch()  # `move build` avisa quando esta marca falta
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

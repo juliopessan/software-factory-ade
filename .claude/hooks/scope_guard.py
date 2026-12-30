@@ -22,7 +22,7 @@ from pathlib import Path
 from _common import PROJECT, deny, factory_home, read_input
 
 STATE_DIRS = ("cards", "specs", "reports")
-STATE_FILES = ("trail.jsonl", "dispatch.jsonl", ".lock")
+STATE_FILES = ("trail.jsonl", "dispatch.jsonl", ".lock", ".guard")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 

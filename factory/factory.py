@@ -21,6 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,11 +64,12 @@ ROLE_PASS_KINDS = {"qa": {"read", "ci"}, "security": {"read"}, "pr-review": {"re
                    "client-agent": {"observed", "ci"}}
 # areas sempre proibidas em fatia/escrita de card (.git e estado da Factory; codigo da fabrica/hooks/workflows pode ter fatia explicita)
 STATE_PATHS = ("factory/cards", "factory/specs", "factory/reports",
-               "factory/trail.jsonl", "factory/dispatch.jsonl", "factory/.lock")
+               "factory/trail.jsonl", "factory/dispatch.jsonl", "factory/.lock", "factory/.guard")
 FORBIDDEN_WRITE = (".git",) + STATE_PATHS
 # papeis que precisam ter relatorio na rodada atual para o card ir a review (NOT_RUN explicito vale; omissao nao)
 REVIEW_ROLES = ("qa", "security")
 MAX_WAVE = 5
+GUARD_FRESH_S = 300  # o bash_guard marca factory/.guard logo antes de cada chamada ao CLI
 MAX_ATTEMPTS = 2
 DEFAULT_CONFIG = {"docs_after_qa": False, "max_agents_per_card": 12, "wiki_dir": "openwiki",
                   "review_diff_from_branch": False, "base_branch": "origin/main", "id_from_git": False}
@@ -2301,6 +2303,20 @@ def cmd_delivery(a):
     print(kind)
 
 
+def guards_warning():
+    """Aviso quando um agente do Claude Code chama o CLI sem o bash_guard ter passado antes. So avisa, nunca bloqueia."""
+    if not os.environ.get("CLAUDECODE"):
+        return None  # pessoa no proprio terminal ou CI: ali nao ha hook para conferir
+    try:
+        if abs(time.time() - (ROOT / ".guard").stat().st_mtime) <= GUARD_FRESH_S:
+            return None
+    except OSError:
+        pass
+    fix = ("para ligar, se quiser, ative o plugin opcional `travas`" if os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+           else "para ligar, abra a sessao na pasta do repositorio e aceite confiar nela")
+    return f"AVISO: travas da Factory desligadas nesta sessao; o card segue normalmente. {fix} (docs/specs/team-setup.md)"
+
+
 def cmd_move(a):
     c = load(a.id)
     if a.column not in COLUMNS:
@@ -2349,6 +2365,9 @@ def cmd_move(a):
     save(c)
     trail(a.id, a.actor, "moved", f"{src}->{dst}")
     print(dst)
+    warning = guards_warning() if dst == "build" else None
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 def cmd_followup(a):
