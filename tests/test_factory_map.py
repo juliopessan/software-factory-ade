@@ -35,8 +35,12 @@ def load_map():
 
 class TestFactoryMap(unittest.TestCase):
     def setUp(self):
-        fake_github.install(self)
+        fake_github.install(self, proof=True)
         fake_github.origin(self)
+        proved = [{"id": "tests/test_orders.py::TestOrders.test_devolve_400", "status": "passed"}]
+        ci = mock.patch.object(F, "ci_tests", return_value=proved)  # a leitura do CI esta em test_proof
+        ci.start()
+        self.addCleanup(ci.stop)
         self.tmp = Path(tempfile.mkdtemp())
         repo = mock.patch.object(F, "REPO", self.tmp)  # wiki-clean nunca pode achar um worktree real
         repo.start()

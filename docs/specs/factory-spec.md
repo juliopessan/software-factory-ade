@@ -15,7 +15,7 @@ stateDiagram-v2
     qa --> ready: replan
     ready --> blocked: gate recusado / fatias sobrepostas
     build --> qa: builder entregou (escopo conferido)
-    qa --> review: QA e Security desta rodada, sem FAIL vigente + docs (OpenWiki) apos o QA
+    qa --> review: QA e Security desta rodada, sem FAIL vigente + criterios provados + docs (OpenWiki) apos o QA
     qa --> build: rework (max 2)
     review --> build: rework (max 2)
     qa --> blocked: 3a retentativa
@@ -111,6 +111,7 @@ Riscos desta ordem:
 | Aprovacao vale para o codigo visto | `rework`/`replan` devolvem `merge` e `release` a pendente; `replan` tambem limpa as fatias (o plano antigo fica em `replans`) | | | |
 | Guard quebrado = bloqueio | | `_common.py` sai com 2 se `factory.py` nao carrega; em `settings.json` os guards terminam em `\|\| exit 2` (o Claude Code so bloqueia com 2) | | |
 | PASS exige evidencia observada | `PASS` sem `--ref` recusado; `ci`/`observed` exigem URL | | | |
+| Comportamento so passa executado | `ingest` rebaixa a NOT_RUN o PASS por leitura; `prove` confere os testes no CI; `move review` recusa criterio sem prova | | | `ingest` com a mesma regra; nao expoe `prove` |
 | Fatias disjuntas; onda <= 5 | `plan` bloqueia sobreposicao; `wave` tambem desconta os caminhos de cards em `build`, `qa` e `review` | | | `factory_wave` |
 | Sem segredo | `open` troca o campo inteiro antes de gravar e `triage` bloqueia; os outros comandos e o `ingest` recusam formato forte sem gravar e mascaram atribuicao com cara de senha; credencial em URL (`usuario:senha@host` e parametros, inclusive de assinatura `sig`/`signature`) e recusada; hook com entrada ilegivel recusa | `prompt_guard` (pedido), `bash_guard` (comando) | | |
 | Trilha confiavel | hash encadeado; `verify-trail` | `session_start` alerta se quebrada | | `factory_verify_trail` |
@@ -139,6 +140,23 @@ Onde: `validate_report`/`ingest` em `factory/factory.py` e o mesmo caminho em `f
 Uma checagem nova com o mesmo nome **substitui** a anterior (FAIL corrigido deixa de pesar).
 
 **Regua.** FAIL e rework so com achado `blocker` (critical) ou `high` REAL, com caso concreto que reproduz, ou check obrigatorio da CI vermelho; `medium`, `low` e `info` vao em `findings`, viram pendencia (`followup`) e nunca reprovam nem abrem rodada. Criterio de aceite nao cumprido e `high`; `high` verdadeiro nao e rebaixado para passar.
+
+### Prova por criterio
+
+Ler o codigo nao prova comportamento (o FF-010 passou assim em nove criterios de tela). Cada criterio tem um id pela posicao (`c1`, `c2`...) e um tipo pelo texto:
+
+- **Execucao** (padrao, sem marcador). O `qa` cita em `tests` os testes que o provam, sempre `NOT_RUN`: PASS por leitura e rebaixado. `prove <id> --run <URL>` da o veredito: **PASS** so com todos os testes citados aprovados; **FAIL** se algum falhou; teste pulado, inexistente ou com nome repetido fica **NOT_RUN**.
+- **Leitura** (`[leitura:escopo]`, `[leitura:documento]`, `[leitura:configuracao]`): o `qa` confere e cita o commit que leu (`qa_sha`). Outro marcador e recusado no `open`. Card com fatia de codigo do produto ou da Factory exige ao menos um criterio de execucao (`plan`).
+
+`prove --run` so aceita execucao terminada do `ci.yml` deste repositorio, no `qa_sha`, com os artefatos `test-results-*`. URL inventada, outro commit, outro workflow, fork, resultado ausente ou GitHub sem resposta: recusa e nada e gravado.
+
+**Excecao.** Achado com `criterion` de qualquer papel prende o criterio mesmo com teste verde, ate o mesmo papel reportar de novo sem ele. FAIL do `qa` so sai com novo relatorio dele.
+
+**Pessoa.** O que o CI nao alcanca so pessoa resolve, com `--by` e `--reason`: `prove <id> --criterion cN --ref <URL da gravacao>` confirma; `--waive` dispensa (segue NOT_RUN, abre pendencia e o desfecho e `aceito-com-ressalvas`). O CLI recusa nome de agente.
+
+`move review` lista os criterios sem prova. `rework` e `replan` vencem as provas. Card aberto antes desta regra (sem `proof_rule`) termina pelo fluxo antigo.
+
+Limites: a Factory confere que o teste citado rodou e passou, nao que ele e bom (quem le o teste e o `qa`); `--by` e declarativo, como no resto do CLI; os testes fora do `product-tests` (desktop, mobile, resto de `apps/server`) nao geram prova. Codigo: `factory/ci_results.py` e `prove` em `factory/factory.py`. Testes: `tests/test_proof.py`.
 
 `ci-pr` PASS (`kind=ci`, URL da execucao do SHA final, registrado pelo chief-of-staff) = todos os checks obrigatorios (`travas`, `factory-tests`, `product-tests`) com `success`. `product-tests` pulado so vale quando a identificacao do job `travas` o dispensou (PR so de docs/wiki; ver `ci-cd.md`) e continua `NOT_RUN`; `factory-tests` roda em todo PR; `cancelled` nao conta.
 

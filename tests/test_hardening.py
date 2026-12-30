@@ -167,7 +167,7 @@ class Core(unittest.TestCase):
             F.ingest(cid, {"card": cid, "role": "hacker", "checks": []})
         with self.assertRaises(F.FactoryError):  # files_changed so builder
             F.ingest(cid, {"card": cid, "role": "qa", "files_changed": ["src/api/a.py"]})
-        r = F.ingest(cid, {"card": cid, "role": "qa", "checks": [{"check": "lido", "status": "PASS", "kind": "read", "ref": "commit abc"},
+        r = F.ingest(cid, {"card": cid, "role": "qa", "checks": [{"check": "travas", "status": "PASS", "kind": "ci", "ref": "https://github.com/o/r/actions/runs/1"},
                                                      {"check": "product-tests", "status": "NOT_RUN"}],
                            "findings": [{"severity": "low", "where": "a.py:1", "text": "nit"}]})
         self.assertEqual([x["status"] for x in r["recorded"]], ["PASS", "NOT_RUN"])
@@ -291,7 +291,7 @@ class TestConcurrency(Proc):
         n = 12
 
         def one(i):
-            return self.cli("evidence", "FF-001", "--check", f"c{i}", "--status", "NOT_RUN").returncode
+            return self.cli("evidence", "FF-001", "--check", f"checagem-{i}", "--status", "NOT_RUN").returncode
         with ThreadPoolExecutor(max_workers=n) as ex:
             self.assertEqual(sum(ex.map(one, range(n))), 0)
         card = json.loads((self.home / "cards" / "FF-001.json").read_text())
@@ -383,6 +383,9 @@ class TestOtherHooks(Proc):
         self.cli("move", "FF-001", "qa")
         for role in ("qa", "security"):
             self.cli("--actor", role, "evidence", "FF-001", "--check", f"leitura-{role}", "--status", "NOT_RUN")
+        self.cli("ingest", "FF-001", "--json", json.dumps({"card": "FF-001", "role": "qa", "checks": [
+            {"check": "c1", "status": "NOT_RUN"}]}))
+        self.cli("prove", "FF-001", "--criterion", "c1", "--waive", "--by", "joana", "--reason", "sem ambiente")
         self.cli("move", "FF-001", "review")
         self.cli("gate", "FF-001", "merge", "suspend")
         rc, out, _ = self.hook("session_start.py", {})
@@ -417,7 +420,7 @@ class TestMcp(Proc):
             self.call(4, "factory_card", {"id": "FF-001"}),
             self.call(5, "factory_scope_check", {"id": "FF-001", "paths": ["src/api/a.py", "src/ui/b.js"]}),
             self.call(6, "factory_ingest_report", {"id": "FF-001", "report": {"card": "FF-001", "role": "qa", "checks": [
-                {"check": "lido", "status": "PASS", "kind": "read", "ref": "commit abc"}]}}),
+                {"check": "travas", "status": "PASS", "kind": "ci", "ref": "https://github.com/o/r/actions/runs/1"}]}}),
             self.call(7, "factory_ingest_report", {"id": "FF-001", "report": {"card": "FF-001", "role": "builder", "checks": [
                 {"check": "x", "status": "PASS", "ref": "r"}]}}),
             self.call(8, "factory_card", {"id": "FF-404"}),

@@ -84,7 +84,16 @@ jobs:
         with:
           python-version: "3.13"
       - name: Travas da fabrica (CLI, hooks, MCP, driver, CI)
-        run: python3 -m unittest discover -s tests -v
+        run: python3 factory/ci_results.py unittest --start tests --out "$RUNNER_TEMP/results.json"
+      # um resultado por teste: e o que `factory.py prove` le para provar os criterios do card
+      - name: Publicar o resultado dos testes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-factory-tests
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: error
+          overwrite: true
 
   product-tests:
     name: product-tests
@@ -132,15 +141,29 @@ jobs:
       - name: apps/web (unitarios)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: apps/web
-        run: vp test run --project unit
+        run: vp test run --project unit --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/web-unit.json"
       - name: apps/web (Chromium)
         if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         working-directory: apps/web
-        run: vp test run --project browser
+        run: vp test run --project browser --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/web-browser.json"
       - name: apps/server (leitura do quadro da Factory)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         working-directory: apps/server
-        run: vp test run src/factory
+        run: vp test run src/factory --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/server-factory.json"
+      # um resultado por teste, para o `factory.py prove`; passo que nao rodou fica sem resultado, logo sem prova
+      - name: Juntar o resultado dos testes
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 factory/ci_results.py vitest --root . --out "$RUNNER_TEMP/results.json"
+          "$RUNNER_TEMP/web-unit.json" "$RUNNER_TEMP/web-browser.json" "$RUNNER_TEMP/server-factory.json"
+      - name: Publicar o resultado dos testes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-product-tests
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: error
+          overwrite: true
 
   cross-platform:
     name: cross-platform (${{ matrix.os }})

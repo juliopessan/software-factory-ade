@@ -107,7 +107,9 @@ class TestRealWorkflows(unittest.TestCase):
             self.assertIn(ev, ci)
         for job in ("travas", "factory-tests", "product-tests"):
             self.assertRegex(ci, rf"(?m)^\s+name: {job}$")
-        self.assertIn("python3 -m unittest discover -s tests", ci)
+        self.assertIn("ci_results.py unittest --start tests", ci)
+        for job in ("factory-tests", "product-tests"):  # `factory.py prove` le estes artefatos
+            self.assertIn(f"name: test-results-{job}\n", ci)
         self.assertNotIn("secrets.", ci)                                   # CI de PR nunca usa segredos
         self.assertIn("permissions:\n  contents: read", ci)
 
@@ -150,9 +152,13 @@ class TestRealWorkflows(unittest.TestCase):
             if m:
                 wd = re.search(r"(?m)^        working-directory: (.*)$", step).group(1)
                 suites[(wd, m.group(1))] = re.search(r"(?m)^        if: (.*)$", step).group(1)
-        self.assertEqual(sorted(suites), [("apps/server", "vp test run src/factory"),
-                                          ("apps/web", "vp test run --project browser"),
-                                          ("apps/web", "vp test run --project unit")])
+        # cada suite grava o proprio relatorio; `ci_results.py vitest` junta os tres
+        out = ' --reporter=default --reporter=github-actions --reporter=json --outputFile.json="$RUNNER_TEMP/{}.json"'.format
+        self.assertEqual(sorted(suites), [("apps/server", "vp test run src/factory" + out("server-factory")),
+                                          ("apps/web", "vp test run --project browser" + out("web-browser")),
+                                          ("apps/web", "vp test run --project unit" + out("web-unit"))])
+        for name in ("server-factory", "web-browser", "web-unit"):
+            self.assertEqual(code.count(f'"$RUNNER_TEMP/{name}.json"'), 2, name)
         for condition in suites.values():       # roda apos falha de outra suite, mas so com o preparo ok
             self.assertRegex(condition, r"^\$\{\{ !cancelled\(\) && steps\.(setup|chromium)\.outcome == 'success' \}\}$")
         for ident in ("setup", "chromium"):
@@ -220,6 +226,7 @@ class TestRealWorkflows(unittest.TestCase):
     def test_every_action_is_pinned_to_a_known_sha(self):
         known = {"34e114876b0b11c390a56381ad16ebd13914f8d5", "a26af69be951a213d495a4c3e4e4022e16d87065",
                  "49933ea5288caeca8642d1e84afbd3f7d6820020", "22a9089034f40e5a961c8808d113e2c98fb63676",
+                 "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
                  "ea165f8d65b6e75b540449e92b4886f43607fa02", "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
                  "250f29ce396baf5e8f24498e17c0dfdebabc26eb"}
         actions = {str(f): f.read_text() for f in (ROOT / ".github" / "actions").rglob("action.y*ml")}

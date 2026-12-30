@@ -28,14 +28,14 @@ class TestLegacyRows(X.Case):
         cid = self.in_qa()
         self.report(cid, "qa", {"check": "criterio", "status": "FAIL"})
         self.run_cli("rework", cid, "--reason", "x")
-        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "read", "ref": "c"})
+        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "ci", "ref": RUN})
         card = F.load(cid)
         for row in card["evidence"]:
             row.pop("column", None)
         F.save(card)
         self.run_cli("move", cid, "qa")
         self.assertEqual(self.status(cid, "criterio"), "FAIL")
-        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "read", "ref": "c2"})
+        self.report(cid, "qa", {"check": "criterio", "status": "PASS", "kind": "ci", "ref": RUN})
         self.assertEqual(self.status(cid, "criterio"), "PASS")
 
 

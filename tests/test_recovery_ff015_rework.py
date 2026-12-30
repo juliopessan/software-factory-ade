@@ -411,7 +411,7 @@ class TestWtShPaths(unittest.TestCase):
         repo = self.tmp / folder / "loja"
         repo.mkdir(parents=True)
         (repo / "factory").mkdir()
-        for name in ("factory.py", "wt.sh", "config.json"):
+        for name in ("factory.py", "ci_identify.py", "ci_results.py", "wt.sh", "config.json"):
             shutil.copy(ROOT / "factory" / name, repo / "factory" / name)
         (repo / "factory" / "cards").mkdir()
         (repo / "factory" / "cards" / "FF-900.json").write_text(json.dumps(
