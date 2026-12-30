@@ -78,6 +78,7 @@ WIKI_DOCS = ("CLAUDE.md", "AGENTS.md")
 WIKI_WORKFLOW = ".github/workflows/openwiki-update.yml"
 WIKI_BLOCK_RE = re.compile(rb"(\r?\n)?<!-- OPENWIKI:START -->.*?<!-- OPENWIKI:END -->(\r?\n)?", re.S)
 CI_WORKFLOW = ".github/workflows/ci.yml"  # unico workflow cujo resultado prova criterio
+CI_RESULT_JOBS = ("factory-tests", "product-tests")  # publicam o resultado de cada teste (ci_results)
 # criterio que se prova lendo; todo o resto e comportamento e so vale executado
 READ_SCOPES = ("escopo", "documento", "configuracao")
 READ_CRITERION_RE = re.compile(r"\[leitura:(" + "|".join(READ_SCOPES) + r")\]\s*\S")
@@ -776,17 +777,16 @@ def ci_tests(url, sha):
             raise FactoryError("o CI ainda nao terminou: espere e repita")
         if run["conclusion"] not in ("success", "failure"):
             raise FactoryError(f"execucao sem resultado que valha (conclusion={run['conclusion']})")
-        newest = {}  # reexecucao publica de novo com o mesmo nome: vale a ultima
-        for x in _typed(_rest_get(gh, path + "/artifacts?per_page=100")["artifacts"], list):
-            name = _typed(x["name"], str)
-            if name.startswith(ci_results.ARTIFACT_PREFIX) and _typed(x["id"], int) > newest.get(name, {"id": 0})["id"]:
-                newest[name] = x
-        if not newest:
+        tests, found = [], False
+        # sem `filter`, a API devolve so a ultima tentativa de cada job
+        for job in _typed(_rest_get(gh, path + "/jobs?per_page=100")["jobs"], list):
+            if job["name"] in CI_RESULT_JOBS and job["conclusion"] in ("success", "failure"):
+                log = _rest_bytes(gh, f"repos/{repo}/actions/jobs/{_typed(job['id'], int)}/logs")
+                tests += ci_results.read_log(log.decode("utf-8", "replace"))
+                found = True
+        if not found:
             raise FactoryError("a execucao nao publicou o resultado dos testes")
-        if any(x["expired"] or _typed(x["size_in_bytes"], int) > ci_results.MAX_BYTES for x in newest.values()):
-            raise FactoryError("resultado dos testes vencido ou grande demais: rode o CI de novo")
-        return [t for x in newest.values()
-                for t in ci_results.read_artifact(_rest_bytes(gh, f"repos/{repo}/actions/artifacts/{x['id']}/zip"))]
+        return tests
     except (KeyError, TypeError, ValueError) as e:
         raise FactoryError(f"resposta do GitHub com formato inesperado ({type(e).__name__}): nada foi gravado")
 

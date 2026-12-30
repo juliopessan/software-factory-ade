@@ -1,33 +1,37 @@
 #!/usr/bin/env python3
 """Resultado de cada teste do CI, pelo nome, num formato unico. Somente biblioteca padrao.
 
-O CI publica o arquivo como artefato e `factory.py prove` o le para provar os criterios do card.
+Sai no log do job, compactado, e `factory.py prove` o le para provar os criterios do card. No log e nao em
+artefato: baixar artefato passa pelo armazenamento do Azure, que a rede das sessoes de nuvem bloqueia.
 Nome do teste: `<arquivo>::<nome>`; no Vitest o nome junta describe e it com ` > `.
 
 Comandos:
-  unittest --start tests --out F          roda a suite (como `python -m unittest discover -v`) e grava F
-  vitest   --root . --out F  a.json ...   junta os relatorios do reporter `json` do Vitest em F
+  unittest --start tests          roda a suite (como `python -m unittest discover -v`) e publica
+  vitest   --root .  a.json ...   junta os relatorios do reporter `json` do Vitest e publica
 """
 import argparse
+import base64
+import binascii
 import difflib
-import io
 import json
 import os
+import re
 import sys
 import unittest
-import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
-ARTIFACT_PREFIX = "test-results-"
-FILE_NAME = "results.json"
+LINE_RE = re.compile(r"\btest-results:v1:(\d+)/(\d+):([A-Za-z0-9+/=]+)\r?$", re.M)
+CHUNK = 4000
 MAX_BYTES = 50_000_000
 STATUSES = ("passed", "failed", "skipped")
 
 
-def write(path, tests):
-    out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"version": 1, "tests": tests}, ensure_ascii=False), encoding="utf-8")
+def publish(tests):
+    """Imprime o resultado no log, em linhas `test-results:v1:<n>/<total>:<base64>`."""
+    data = base64.b64encode(zlib.compress(json.dumps(tests, ensure_ascii=False).encode("utf-8"), 9)).decode("ascii")
+    parts = [data[i:i + CHUNK] for i in range(0, len(data), CHUNK)]
+    print("\n" + "\n".join(f"test-results:v1:{n}/{len(parts)}:{p}" for n, p in enumerate(parts, 1)), flush=True)
 
 
 # ------------------------------------------------------------------ unittest
@@ -80,11 +84,11 @@ def python_name(start, test_id):
     return f"{'/'.join([PurePosixPath(start).as_posix(), *parts[:-2]])}.py::{'.'.join(parts[-2:])}"
 
 
-def run_unittest(start, out):
+def run_unittest(start):
     suite = unittest.defaultTestLoader.discover(start)
     result = unittest.TextTestRunner(verbosity=2, resultclass=RecordingResult).run(suite)
     named = [(python_name(start, i), s) for i, s in result.recorded.items()]
-    write(out, [{"id": n, "status": s} for n, s in named if n])
+    publish([{"id": n, "status": s} for n, s in named if n])
     return 0 if result.testsRun and result.wasSuccessful() else 1
 
 
@@ -92,14 +96,14 @@ def run_unittest(start, out):
 def from_vitest(report, root):
     root, tests = Path(root).resolve(), []
     for suite in report["testResults"]:
-        file = Path(os.path.relpath(suite["name"], root)).as_posix()
+        file = Path(os.path.relpath(Path(suite["name"]).resolve(), root)).as_posix()
         for t in suite["assertionResults"]:
             name = " > ".join([a for a in t["ancestorTitles"] if a] + [t["title"]])
             tests.append({"id": f"{file}::{name}", "status": t["status"] if t["status"] in STATUSES else "skipped"})
     return tests
 
 
-def merge_vitest(root, out, sources):
+def merge_vitest(root, sources):
     tests, missing = [], []
     for source in sources:
         if Path(source).is_file():
@@ -108,24 +112,26 @@ def merge_vitest(root, out, sources):
             missing.append(source)
     for source in missing:
         print(f"AVISO: sem resultado de {Path(source).name}", file=sys.stderr)
-    write(out, tests)
+    publish(tests)
     return 0
 
 
 # ------------------------------------------------------------------- leitura
-def read_artifact(blob):
-    """Testes do zip do artefato. ValueError se nao tiver o formato esperado."""
+def read_log(text):
+    """Testes publicados no log de um job. ValueError se nao houver exatamente um resultado inteiro e valido."""
+    lines = LINE_RE.findall(text)
+    if not lines or [(int(n), int(total)) for n, total, _ in lines] != [(n, len(lines)) for n in range(1, len(lines) + 1)]:
+        raise ValueError("resultado ausente, incompleto ou repetido")
     try:
-        with zipfile.ZipFile(io.BytesIO(blob)) as z:
-            if z.getinfo(FILE_NAME).file_size > MAX_BYTES:
-                raise ValueError("arquivo grande demais")
-            data = json.loads(z.read(FILE_NAME).decode("utf-8"))
-        tests = data["tests"]
-        if data["version"] != 1 or not isinstance(tests, list) or not all(
-                isinstance(t["id"], str) and t["status"] in STATUSES for t in tests):
+        unzip = zlib.decompressobj()
+        raw = unzip.decompress(base64.b64decode("".join(p for *_, p in lines), validate=True), MAX_BYTES)
+        if not unzip.eof:
+            raise ValueError("resultado cortado ou grande demais")
+        tests = json.loads(raw.decode("utf-8"))
+        if not isinstance(tests, list) or not all(isinstance(t["id"], str) and t["status"] in STATUSES for t in tests):
             raise ValueError("campo invalido")
         return tests
-    except (zipfile.BadZipFile, KeyError, TypeError, UnicodeDecodeError) as e:
+    except (binascii.Error, zlib.error, KeyError, TypeError) as e:
         raise ValueError(type(e).__name__)
 
 
@@ -155,13 +161,11 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("unittest")
     u.add_argument("--start", default="tests")
-    u.add_argument("--out", required=True)
     v = sub.add_parser("vitest")
     v.add_argument("--root", default=".")
-    v.add_argument("--out", required=True)
     v.add_argument("sources", nargs="+")
     a = p.parse_args(argv)
-    return run_unittest(a.start, a.out) if a.cmd == "unittest" else merge_vitest(a.root, a.out, a.sources)
+    return run_unittest(a.start) if a.cmd == "unittest" else merge_vitest(a.root, a.sources)
 
 
 if __name__ == "__main__":

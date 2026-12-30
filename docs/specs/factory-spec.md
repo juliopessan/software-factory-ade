@@ -148,7 +148,7 @@ Ler o codigo nao prova comportamento (o FF-010 passou assim em nove criterios de
 - **Execucao** (padrao, sem marcador). O `qa` cita em `tests` os testes que o provam, sempre `NOT_RUN`: PASS por leitura e rebaixado. `prove <id> --run <URL>` da o veredito: **PASS** so com todos os testes citados aprovados; **FAIL** se algum falhou; teste pulado, inexistente ou com nome repetido fica **NOT_RUN**.
 - **Leitura** (`[leitura:escopo]`, `[leitura:documento]`, `[leitura:configuracao]`): o `qa` confere e cita o commit que leu (`qa_sha`). Outro marcador e recusado no `open`. Card com fatia de codigo do produto ou da Factory exige ao menos um criterio de execucao (`plan`).
 
-`prove --run` so aceita execucao terminada do `ci.yml` deste repositorio, no `qa_sha`, com os artefatos `test-results-*`. URL inventada, outro commit, outro workflow, fork, resultado ausente ou GitHub sem resposta: recusa e nada e gravado.
+`prove --run` so aceita execucao terminada do `ci.yml` deste repositorio, no `qa_sha`, com o resultado dos testes no log. URL inventada, outro commit, outro workflow, fork, resultado ausente ou GitHub sem resposta: recusa e nada e gravado.
 
 **Excecao.** Achado com `criterion` de qualquer papel prende o criterio mesmo com teste verde, ate o mesmo papel reportar de novo sem ele. FAIL do `qa` so sai com novo relatorio dele.
 

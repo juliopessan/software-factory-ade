@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -22,11 +21,11 @@ SHA = fake_github.SHA
 T1, T2 = "tests/test_a.py::TestA.test_um", "apps/web/src/A.test.tsx::A > dois"
 
 
-def zipped(tests, name=R.FILE_NAME, version=1):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as z:
-        z.writestr(name, json.dumps({"version": version, "tests": tests}))
-    return buf.getvalue()
+def logged(tests):
+    """Log de um job, com data em cada linha como o GitHub entrega."""
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        R.publish(tests)
+    return "".join(f"2026-12-30T13:00:00.0000000Z {x}\n" for x in ["ok", *out.getvalue().splitlines(), "fim"]).encode()
 
 
 def results(**status):
@@ -44,13 +43,13 @@ class ProofCase(unittest.TestCase):
                  "TRAIL": self.tmp / "trail.jsonl", "LOCK": self.tmp / ".lock", "DISPATCH": self.tmp / "dispatch.jsonl"}
         for name, value in paths.items():
             self.patch(F, name, value)
-        self.artifacts = [{"id": 7, "name": "test-results-factory-tests", "expired": False, "size_in_bytes": 100}]
+        self.jobs = [{"id": 6, "name": "travas", "conclusion": "success"}, {"id": 7, "name": "factory-tests", "conclusion": "success"}]
         self.run = {"path": F.CI_WORKFLOW, "head_repository": {"id": 1}, "repository": {"id": 1}, "head_sha": SHA,
                     "status": "completed", "conclusion": "success"}
-        self.blobs = {7: zipped(results(um="passed", dois="passed"))}
+        self.logs = {7: logged(results(um="passed", dois="passed"))}
         self.patch(F.shutil, "which", lambda name: "/usr/bin/gh")
-        self.patch(F, "_rest_get", lambda gh, path: {"artifacts": self.artifacts} if "/artifacts" in path else self.run)
-        self.patch(F, "_rest_bytes", lambda gh, path: self.blobs[int(path.split("/")[-2])])
+        self.patch(F, "_rest_get", lambda gh, path: {"jobs": self.jobs} if "/jobs" in path else self.run)
+        self.patch(F, "_rest_bytes", lambda gh, path: self.logs[int(path.split("/")[-2])])
 
     def patch(self, target, name, value):
         p = mock.patch.object(target, name, value)
@@ -229,7 +228,7 @@ class TestProveByCi(ProofCase):
                                     (results(um="passed", dois="skipped"), "NOT_RUN", "pulado"),
                                     (results(um="passed"), "NOT_RUN", "inexistente"),
                                     (results(um="passed", dois="passed") * 2, "NOT_RUN", "repetido")):
-            self.blobs[7] = zipped(tests)
+            self.logs[7] = logged(tests)
             row = self.prove()
             self.assertEqual(row["status"], status, tests)
             self.assertIn(note, row["note"])
@@ -245,22 +244,29 @@ class TestProveByCi(ProofCase):
             self.refused("prove", self.cid, "--run", RUN)
 
     def test_missing_or_broken_results_are_refused(self):
-        good = dict(self.artifacts[0])
-        for artifacts in ([], [dict(good, name="outro")], [dict(good, expired=True)], [dict(good, size_in_bytes=R.MAX_BYTES + 1)]):
-            self.artifacts = artifacts
+        good = self.jobs[1]
+        for jobs in ([], self.jobs[:1], [dict(good, conclusion="skipped")], [dict(good, conclusion="cancelled")], [{"id": 7}]):
+            self.jobs = jobs
             self.refused("prove", self.cid, "--run", RUN)
-        self.artifacts = [good]
-        for blob in (b"nao e zip", zipped([], name="x.json"), zipped([], version=2), zipped([{"id": T1}]), zipped("x")):
-            self.blobs[7] = blob
+        self.jobs, whole = [good], self.logs[7]
+        with mock.patch.object(R, "CHUNK", 40):
+            chunks = logged(results(um="passed", dois="passed"))
+        for log in (b"", b"sem resultado", whole * 2, whole.replace(b":v1:1/1:", b":v1:1/2:"), chunks.replace(b"v1:2/", b"v0:2/"),
+                    b"test-results:v1:1/1:QUJD\n", logged([{"id": T1}]), logged("x"), logged([{"id": T1, "status": "ok"}])):
+            self.logs[7] = log
+            self.refused("prove", self.cid, "--run", RUN)
+        self.logs[7] = whole
+        with mock.patch.object(R, "MAX_BYTES", 10):
             self.refused("prove", self.cid, "--run", RUN)
         with mock.patch.object(F, "_rest_get", side_effect=F.FactoryError("sem resposta")):
             self.refused("prove", self.cid, "--run", RUN)
         with mock.patch.object(F.shutil, "which", return_value=None):
             self.refused("prove", self.cid, "--run", RUN)
 
-    def test_rerun_uses_the_newest_artifact_of_each_name(self):
-        self.artifacts = [dict(self.artifacts[0], id=9), self.artifacts[0], dict(self.artifacts[0], id=8, name="test-results-product-tests")]
-        self.blobs = {7: zipped(results(um="failed")), 9: zipped(results(um="passed")), 8: zipped(results(dois="passed"))}
+    def test_results_of_both_jobs_are_joined(self):
+        self.jobs.append({"id": 8, "name": "product-tests", "conclusion": "failure"})
+        with mock.patch.object(R, "CHUNK", 10):  # em varias linhas
+            self.logs = {7: logged(results(um="passed")), 8: logged(results(dois="passed"))}
         self.assertEqual(self.prove()["status"], "PASS")
 
     def test_objection_holds_the_card_even_with_green_tests(self):
@@ -337,8 +343,8 @@ class TestCiResults(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
 
-    def read(self, out):
-        return {t["id"]: t["status"] for t in json.loads(out.read_text(encoding="utf-8"))["tests"]}
+    def read(self, log):
+        return {t["id"]: t["status"] for t in R.read_log(log)}
 
     def test_unittest_records_each_test_and_a_broken_subtest_fails_it(self):
         (self.tmp / "tests").mkdir()
@@ -355,16 +361,15 @@ class TestCiResults(unittest.TestCase):
             "    def test_sub(self):\n"
             "        for n in (1, 2, 3):\n"
             "            with self.subTest(n=n): self.assertNotEqual(n, 1)\n", encoding="utf-8")
-        out = self.tmp / "out" / "results.json"
-        r = subprocess.run([sys.executable, R.__file__, "unittest", "--start", "tests", "--out", str(out)],
+        r = subprocess.run([sys.executable, R.__file__, "unittest", "--start", "tests"],
                            cwd=self.tmp, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertEqual(self.read(out), {f"tests/test_x.py::T.test_{k}": v for k, v in {
+        self.assertEqual(self.read(r.stdout), {f"tests/test_x.py::T.test_{k}": v for k, v in {
             "ok": "passed", "bad": "failed", "err": "failed", "skip": "skipped", "expected": "skipped", "sub": "failed"}.items()})
 
     def test_unittest_fails_when_a_module_does_not_load_or_there_is_no_test(self):
         (self.tmp / "tests").mkdir()
-        cmd = [sys.executable, R.__file__, "unittest", "--start", "tests", "--out", str(self.tmp / "r.json")]
+        cmd = [sys.executable, R.__file__, "unittest", "--start", "tests"]
         self.assertEqual(subprocess.run(cmd, cwd=self.tmp, capture_output=True, timeout=60).returncode, 1)
         (self.tmp / "tests" / "test_x.py").write_text("import nao_existe_mesmo\n", encoding="utf-8")
         self.assertEqual(subprocess.run(cmd, cwd=self.tmp, capture_output=True, timeout=60).returncode, 1)
@@ -376,11 +381,10 @@ class TestCiResults(unittest.TestCase):
         source.write_text(json.dumps({"testResults": [{"name": str(self.tmp / "apps" / "web" / "a.test.ts"), "assertionResults": [
             case("soma", "passed", "conta"), case("divide", "failed", "conta", "zero"), case("x", "pending"), case("y", "todo")]}]}),
             encoding="utf-8")
-        out = self.tmp / "results.json"
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(R.main(["vitest", "--root", str(self.tmp), "--out", str(out), str(source), str(self.tmp / "nada.json")]), 0)
+        with contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(R.main(["vitest", "--root", str(self.tmp), str(source), str(self.tmp / "nada.json")]), 0)
         self.assertIn("nada.json", err.getvalue())
-        self.assertEqual(self.read(out), {"apps/web/a.test.ts::conta > soma": "passed", "apps/web/a.test.ts::conta > zero > divide": "failed",
+        self.assertEqual(self.read(out.getvalue()), {"apps/web/a.test.ts::conta > soma": "passed", "apps/web/a.test.ts::conta > zero > divide": "failed",
                                           "apps/web/a.test.ts::x": "skipped", "apps/web/a.test.ts::y": "skipped"})
 
     def test_judge_suggests_the_closest_name(self):
