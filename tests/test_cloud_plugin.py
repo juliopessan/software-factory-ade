@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,7 +22,7 @@ class TestCloudPlugin(unittest.TestCase):
         self.repo = self.top / "session" / "repo"
         for part in ("factory", ".claude/hooks"):
             shutil.copytree(ROOT / part, self.repo / part,
-                            ignore=shutil.ignore_patterns("__pycache__", "*.jsonl", "*.json.tmp", "FF-*"))
+                            ignore=shutil.ignore_patterns("__pycache__", "*.jsonl", "*.json.tmp", "FF-*", ".guard"))
         shutil.copy(ROOT / ".claude" / "settings.json", self.repo / ".claude" / "settings.json")
         self.git(self.repo, "init", "-q", "-b", "trabalho")
 
@@ -74,6 +75,37 @@ class TestCloudPlugin(unittest.TestCase):
         self.assertEqual(self.fire("SubagentStart", who).returncode, 0)
         rows = (self.repo / "factory" / "dispatch.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual([(json.loads(x)["event"], json.loads(x)["agent_type"]) for x in rows], [("start", "qa")])
+
+    def test_aviso_em_move_build_so_sem_travas(self):
+        def cli(*args, **extra):
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "FACTORY"))}
+            r = subprocess.run([sys.executable, str(self.repo / "factory" / "factory.py"), *args], cwd=self.repo,
+                               env={**env, **extra}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r
+
+        def move(**extra):
+            card = cli("open", "--title", "Filtro", "--request", "filtrar pedidos por status",
+                       "--criterion", "status invalido devolve 400").stdout.split()[0]
+            cli("triage", card)
+            cli("spec", card, "--text", "filtro por status")
+            cli("gate", card, "implementation", "suspend")
+            cli("gate", card, "implementation", "approve", "--by", "julio")
+            cli("plan", card, "--slice", f"backend:src/{card}/", "--slice", "docs:openwiki/")
+            r = cli("move", card, "build", **extra)
+            self.assertEqual(r.stdout.strip(), "build")
+            return r.stderr
+
+        cloud = {"CLAUDECODE": "1", "CLAUDE_CODE_REMOTE": "true"}
+        self.assertIn("plugin opcional `travas`", move(**cloud))
+        self.assertIn("abra a sessao na pasta", move(CLAUDECODE="1"))
+        self.assertEqual(move(), "")
+        self.assertEqual(self.bash("git status").returncode, 0)
+        self.assertIn("AVISO", move(**cloud))
+        self.assertEqual(self.bash("python3 factory/factory.py board", cwd=self.repo).returncode, 0)
+        self.assertEqual(move(**cloud), "")
+        os.utime(self.repo / "factory" / ".guard", (1, 1))
+        self.assertIn("AVISO", move(**cloud))
 
     def test_worktree_usa_o_checkout_principal(self):
         self.git(self.repo, "add", "-A")

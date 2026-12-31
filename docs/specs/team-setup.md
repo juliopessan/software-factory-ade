@@ -44,7 +44,7 @@ Aprovado = itens 1 a 8 OK na maquina de cada sistema (um Mac e um Windows).
 ## Travas na nuvem (opcional)
 No computador, com a sessao aberta na pasta do repositorio, as travas ja funcionam: nao instale nada. Nas **threads de nuvem de um projeto do Claude** e nas sessoes de nuvem com varios repositorios, o Claude Code [nao aplica os hooks nem as permissoes do repositorio](https://code.claude.com/docs/en/claude-projects.md#what-threads-pick-up-from-your-repositories). O plugin `travas` liga os hooks nesses casos.
 
-**E opcional.** Sem ele a Factory funciona igual, so que sem as travas dentro da sessao de nuvem. A protecao da `main` no GitHub nao depende dele.
+**E opcional.** Sem ele a Factory funciona igual, so que sem as travas dentro da sessao de nuvem. A protecao da `main` no GitHub nao depende dele. Quando um card entra em `build` com as travas desligadas, a Factory mostra um aviso e segue.
 
 ### Instalar (uma vez por pessoa, na propria conta)
 1. Abra [claude.ai/customize/plugins](https://claude.ai/customize/plugins).
